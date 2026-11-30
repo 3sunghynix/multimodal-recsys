@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from collections import Counter
 from pathlib import Path
 
@@ -56,6 +57,7 @@ class PersonaBehavior:
         if need - set(mapping):
             raise ValueError(f"초기 이력 상품 {len(need - set(mapping))}개가 서버 DB에 없음 (카탈로그 · 스냅샷이 같은 적재인지 확인)")
         self.stats = Counter()
+        self._lock = threading.Lock()                               # server_run --workers: 여러 스레드가 stats를 함께 쓴다
 
     def persona(self, ci: int) -> str:
         return self.customers[ci]["persona"]
@@ -72,11 +74,13 @@ class PersonaBehavior:
         overrides = spec.get("behavior_overrides", {})
         out = {}
         for position, source, source_item_id in recommendations:
-            self.stats[f"{c['persona']}:view"] += 1
+            with self._lock:
+                self.stats[f"{c['persona']}:view"] += 1
             key = self.by_external.get((source, str(source_item_id)))
             item = self.products.get(key)
             if item is None:
-                self.stats["unknown_items"] += 1
+                with self._lock:
+                    self.stats["unknown_items"] += 1
                 out[position] = []
                 continue
             f = item_features(c, item, self.products)
@@ -90,7 +94,8 @@ class PersonaBehavior:
                 if draw >= probs[action]:
                     break
                 done.append(action)
-                self.stats[f"{c['persona']}:{action}"] += 1
+                with self._lock:
+                    self.stats[f"{c['persona']}:{action}"] += 1
             out[position] = done
         return out
 

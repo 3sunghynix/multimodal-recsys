@@ -52,6 +52,22 @@ docker compose run --rm --no-deps -v "$PWD/simulator:/app/simulator" -v "$PWD/re
     --customers 100 --sessions 3 --k 10 --run-id p100 --out /app/simulator/runs/server_p100
 ```
 
+### 대량 실행 (A4) — `--workers` · `--start` · `--progress-every`
+
+고객끼리는 독립이므로 여러 고객을 동시에 돌린다 (고객 안의 세션 순서는 지킨다 — 세션 반영). 결과는 순차 실행과 같다: 페르소나 행동은 (seed, 고객, 세션, 순위, 행동)으로, 고정 확률 모드는 고객마다 따로 잡은 난수(seed, 고객)로 정해진다 (`--workers 1`은 기존 순차 실행 그대로).
+
+```bash
+docker compose run --rm --no-deps -v "$PWD/simulator:/app/simulator" -v "$PWD/recsys:/app/recsys:ro" api \
+  python -m simulator.server_run --base-url http://api:8000 \
+    --catalog /data/full_catalog --item-snapshot /data/db_items.json \
+    --customers 10000 --sessions 10 --k 10 --run-id a4 --workers 6 --progress-every 250 \
+    --out /app/simulator/runs/server_a4
+```
+
+- `--progress-every N`: 고객 N명마다 `[완료/전체] 경과 · 남은 시간 · 이벤트 · 오류` 한 줄.
+- 중간에 멈추면 마지막 안내(`--start 번호`)대로 **같은 `--run-id`**로 이어 돌린다. 끝난 고객은 건너뛰고, 진행 중이던 고객은 처음부터 다시 돈다 — 그 고객의 앞 세션 이벤트는 새 `request_id`라 409(`events_error`)로 잡힐 수 있다 (몇 건, 정상). 이어 돌린 요약은 `summary_from_<번호>.json`.
+- 서버는 uvicorn 1개 프로세스(동기 엔드포인트 → 스레드 풀, DB 연결 풀 5 + 10)라 6 ~ 8을 넘기면 이득이 거의 없다.
+
 주의: 확률은 시험용 설정이다 (`personas.yaml` `behavior.status: synthetic_uncalibrated_proposal`). 실제 고객 행동으로 보정하는 것은 중간발표 피드백 후속.
 
 결과 `--out/summary.json`:
