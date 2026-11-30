@@ -2,15 +2,16 @@
 
 쓰기 엔드포인트 4개 (POST /models · /models/{id}/activate · /experiments · /experiments/{id}/stop) 는
 `require_admin` 로 보호 — `settings.admin_api_key` 가 설정되어 있으면 `X-Admin-Key` 헤더 필수 (B4)."""
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import func, select
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from .. import recommenders
 from ..db import get_db
-from ..models import Event, Experiment, ModelVersion
+from ..models import Event, Experiment, ModelVersion, RecommendRequest
 from ..schemas import (ABComparison, ExperimentIn, ExperimentOut, ExperimentStats,
                        ModelVersionIn, ModelVersionOut, VariantMetrics)
+from ..services.ab_analysis import UserCounts, VariantData, analyze
 from ..services.admin_auth import require_admin
 from ..services.stats import two_proportion_z, wilson_ci_95
 
@@ -147,13 +148,40 @@ def _comparisons(variants: list[VariantMetrics]) -> list[ABComparison]:
     return comps
 
 
+_TYPE_FIELD = {"view": "views", "click": "clicks", "add_to_cart": "carts", "purchase": "purchases"}
+
+
+def _analysis_data(db: Session, exp: Experiment) -> list[VariantData]:
+    """B3 분석용 고객 단위 집계 + 요청 단위(빈 슬롯) 집계. 그룹 순서는 이름 알파벳 순 (기존 baseline 규칙)."""
+    data = {v["name"]: VariantData(name=v["name"], weight=float(v.get("weight", 1.0))) for v in exp.variants}
+    base = (Event.experiment_id == exp.id) & (Event.is_setup == False)   # noqa: E712
+    rows = db.execute(select(Event.variant, Event.user_id, Event.type, func.count())
+                      .where(base, Event.type.in_(list(_TYPE_FIELD))).group_by(Event.variant, Event.user_id, Event.type)).all()
+    for variant, user_id, typ, n in rows:
+        if variant in data:
+            u = data[variant].users.setdefault(user_id, UserCounts())
+            setattr(u, _TYPE_FIELD[typ], n)
+    req = db.execute(select(RecommendRequest.variant, func.count(),
+                            func.sum(case((func.json_array_length(RecommendRequest.item_ids) < RecommendRequest.k, 1), else_=0)))
+                     .where(RecommendRequest.experiment_id == exp.id).group_by(RecommendRequest.variant)).all()
+    for variant, n, short in req:
+        if variant in data:
+            data[variant].requests, data[variant].short_requests = int(n), int(short or 0)
+    return [data[k] for k in sorted(data)]
+
+
 @router.get("/experiments/{exp_id}/stats", response_model=ExperimentStats)
-def experiment_stats(exp_id: int, db: Session = Depends(get_db)):
+def experiment_stats(exp_id: int, db: Session = Depends(get_db),
+                     mde: float = Query(0.10, gt=0, lt=1, description="표본 수 계산용 상대 MDE (주 지표 기준률 대비, 기본 10%)"),
+                     power: float = Query(0.8, gt=0.5, lt=1, description="목표 검정력")):
     """A/B 통계 검정 (명세 4.5). 그룹별 집계 + 그룹 간 두 비율 Z-test (CTR · CVR).
     각 비교는 diff · lift · 차이의 95% CI · p-value · significant (p<0.05) 를 돌려준다.
 
     baseline 은 변량명 알파벳 순 첫 번째. 변량이 셋 이상이면 baseline 과 각각 1:1 비교.
-    is_setup=True (초기 이력) 는 집계에서 제외."""
+    is_setup=True (초기 이력) 는 집계에서 제외.
+
+    analysis (B3): 고객 단위 주 지표(클릭 고객 비율) · 보조 지표(CTR delta method · 장바구니 · 구매, Holm/BH) ·
+    가드레일(SRM · 구매 비열등성 · 빈 슬롯) · 표본 수 · 판정. 판정은 이 값으로 한다 (노출 단위 Z-test 는 참고)."""
     exp = db.get(Experiment, exp_id)
     if exp is None:
         raise HTTPException(404, f"실험 없음: {exp_id}")
@@ -161,4 +189,5 @@ def experiment_stats(exp_id: int, db: Session = Depends(get_db)):
     return ExperimentStats(
         experiment_id=exp.id, experiment_name=exp.name,
         variants=variants, comparisons=_comparisons(variants),
+        analysis=analyze(_analysis_data(db, exp), alpha=SIG_LEVEL, power=power, mde_rel=mde),
     )

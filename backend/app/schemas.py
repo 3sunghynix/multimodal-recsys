@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -256,6 +256,9 @@ class ExperimentStats(BaseModel):
     experiment_name: str
     variants: list[VariantMetrics]
     comparisons: list[ABComparison]
+    # B3 분석 계획: 고객 단위 주 지표 · 보조 지표(Holm/BH) · 가드레일 · SRM · 표본 수 · 판정.
+    # 구조는 app/services/ab_analysis.analyze 반환값 (docs/project/AB_분석계획.md). 위 두 필드(명세 4.5)는 그대로.
+    analysis: dict[str, Any] | None = None
 
 
 # ───── Continuous Training (명세 4.6) 지원 ─────
