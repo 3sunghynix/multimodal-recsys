@@ -155,11 +155,13 @@
     .reason.brand_match { background: #e6f7ee; border-color: #a9dfc0; color: #0d6b36; }
     .reason.popular { background: #fef3e6; border-color: #f5d5a7; color: #8a4e0a; }
     .reason.mab_exploration { background: #f3e6fb; border-color: #d8b6ee; color: #6a1b9a; }
-    /* 모달 액션 버튼 (D3): add_to_cart 만 — click 은 카드 클릭으로 이미 보냄. 구매 버튼은 PR #90 리뷰 반영 제거
-       (purchase 가 _popularity_z 창을 데모 시각으로 이동시키는 문제 — 후속 PR 에서 "적재 시점 기준 시각 고정" 후 재추가). */
+    /* 모달 액션 버튼 (D3): 장바구니 · 구매. click 은 카드 클릭으로 이미 보냄.
+       구매 버튼은 PR #90 재리뷰 때 뺐다가 PR #93/#94 가 인기 기준 시각을 적재 이력으로 고정 (dataset_end) 하면서
+       실시간 구매가 집계 창을 옮기지 않게 된 후 재추가 — purchase 이벤트도 UME 장기 이력으로 다음 추천에 반영. */
     .modal-actions { display: flex; gap: 8px; margin-top: 16px; }
     .modal-actions button { flex: 1; padding: 10px 14px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer;
-                            font-size: 14px; font-weight: 600; background: var(--fg); color: #fff; border-color: var(--fg); transition: all 0.15s; }
+                            font-size: 14px; font-weight: 600; background: #fff; color: var(--fg); transition: all 0.15s; }
+    .modal-actions button.primary { background: var(--fg); color: #fff; border-color: var(--fg); }
     .modal-actions button:hover { opacity: 0.85; }
     .modal-actions button:disabled { opacity: 0.5; cursor: default; }
     .modal-reason { font-size: 13px; color: var(--muted); margin-top: 8px; }
@@ -340,6 +342,7 @@
       <div class="modal-reason" id="modal-reason" hidden></div>
       <div class="modal-actions" id="modal-actions" hidden>
         <button id="modal-cart" type="button">장바구니 담기</button>
+        <button id="modal-buy" class="primary" type="button">구매하기</button>
       </div>
       <section class="modal-section" id="modal-kw-section" hidden>
         <h3>구매자 키워드</h3>
@@ -742,6 +745,7 @@
     section.hidden = false;
     actions.hidden = false;
     $('#modal-cart').disabled = false;
+    $('#modal-buy').disabled = false;
   }
 
   async function openDetail(itemId) {
@@ -761,6 +765,7 @@
     renderRecoSection(itemId);                                  // D3: reason + 버튼 즉시 세팅 (상품 상세와 독립)
     // D3: 같은 모달 재사용이라 이전 눌림 상태 초기화 (renderRecoSection 에서 disabled=false 로 리셋됨)
     $('#modal-cart').textContent = '장바구니 담기';
+    $('#modal-buy').textContent = '구매하기';
     try {
       const r = await fetch('/items/' + encodeURIComponent(itemId), { signal: controller.signal });
       if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -791,12 +796,12 @@
     openDetail(itemId);
   });
   $('#modal-close').addEventListener('click', closeDetail);
-  // D3: 모달의 장바구니 버튼 — 지금 열려 있는 추천 상품에 대해 add_to_cart 이벤트 보냄.
+  // D3: 모달의 장바구니 · 구매 버튼 — 지금 열려 있는 추천 상품에 대해 add_to_cart / purchase 이벤트 보냄.
   // 세션 반영 (services/session.py · session_click_ids) 은 click 만 본다. 담기 · 구매는 UME 장기 이력
   // (HISTORY_TYPES = purchase · add_to_cart · click) 로 들어가 다음 세션 추천의 고객 벡터 입력에 포함된다
-  // (Amazon 은 산 상품 제외, H&M 은 남김). 데모에서 "담은 상품을 반영한 다음 추천" 효과 자체는 그대로.
-  // 구매 버튼은 _popularity_z 창이 데모 시각으로 이동해 H&M 인기가 전부 바뀌는 문제 (PR #90 리뷰) 로 보류 —
-  // "적재 시점 기준 시각 고정" 후속 PR 이후에 다시 켠다.
+  // (Amazon 은 산 상품 제외, H&M 은 남김). 데모에서 "담은/산 상품을 반영한 다음 추천" 효과.
+  // 구매는 PR #93 · #94 로 인기 집계 기준 시각이 적재 이력 (event_scope.dataset_end) 으로 고정된 이후 안전해졌다 —
+  // 실시간 구매는 /events 가 세션 id 를 세팅해 보내므로 인기 창 · 랭커 t_ref · 배지 집계에서 제외된다.
   async function actionClicked(type, actedLabel, buttonSel) {
     const id = Number(modal.dataset.itemId || 0);
     if (!id) return;
@@ -818,10 +823,11 @@
       if (!modal.hidden && modal.dataset.itemId === forItem) {
         btn.disabled = false; btn.textContent = original;
       }
-      setStatus(`담기 실패: ${error.message || error}`, 'error');
+      setStatus(`${original} 실패: ${error.message || error}`, 'error');
     }
   }
   $('#modal-cart').addEventListener('click', () => actionClicked('add_to_cart', '✓ 담음', '#modal-cart'));
+  $('#modal-buy').addEventListener('click', () => actionClicked('purchase', '✓ 구매', '#modal-buy'));
   modal.addEventListener('click', (event) => {
     if (event.target === modal) closeDetail();                  // overlay 클릭 (내부 모달 클릭은 무시)
   });
