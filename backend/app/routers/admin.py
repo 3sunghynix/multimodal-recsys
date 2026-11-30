@@ -1,18 +1,20 @@
 """관리자 기능: 모델 레지스트리(등록 · 교체 버튼), A/B 실험(생성 · 중지 · 그룹별 지표 · 통계 검정).
 
-쓰기 엔드포인트 4개 (POST /models · /models/{id}/activate · /experiments · /experiments/{id}/stop) 는
+쓰기 엔드포인트 (POST /models · /models/{id}/activate · /experiments · /experiments/{id}/stop · /reload) 는
 `require_admin` 로 보호 — `settings.admin_api_key` 가 설정되어 있으면 `X-Admin-Key` 헤더 필수 (B4)."""
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from .. import recommenders
+from ..config import settings
 from ..db import get_db
 from ..models import Event, Experiment, ModelVersion, RecommendRequest
 from ..schemas import (ABComparison, ExperimentIn, ExperimentOut, ExperimentStats,
                        ModelVersionIn, ModelVersionOut, VariantMetrics)
 from ..services.ab_analysis import UserCounts, VariantData, analyze
 from ..services.admin_auth import require_admin
+from ..services.catalog_index import invalidate as invalidate_catalog
 from ..services.stats import two_proportion_z, wilson_ci_95
 
 SIG_LEVEL = 0.05                            # 유의수준 (양측). significant = p_value < SIG_LEVEL
@@ -87,6 +89,31 @@ def stop_experiment(exp_id: int, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(exp)
     return exp
+
+
+@router.post("/reload", dependencies=[Depends(require_admin)])
+def reload_runtime(request: Request) -> dict:
+    """D2: 운영 중 서버 재시작 없이 런타임 상태 재로드.
+      · 이미지/텍스트 인코더 PCA (.npz) — 파일만 다시 읽음, CLIP·MiniLM 모델은 그대로 (수 ms)
+      · 카탈로그 색인 캐시 무효화 — 다음 /search · /recommend 요청에서 DB 에서 다시 읽음
+      · UME 타워 가중치 LRU 비우기 — 같은 경로에 새 weights.npz 가 덮였을 때 집어 올리기 위함
+
+    모델 교체 (POST /models/{id}/activate) 는 별도 — 이 엔드포인트는 "파일 자체는 그대로인 모델이 참조하는 보조 산출물" 재로드용.
+    각 항목이 독립 try/except — 하나 실패해도 나머지는 재로드. 반환 dict 로 항목별 status 보고."""
+    out: dict = {}
+    img = getattr(request.app.state, "image_encoder", None)
+    out["image_encoder"] = img.reload_pca(settings.pca_image_path) if img else {"status": "not_loaded"}
+    txt = getattr(request.app.state, "text_encoder", None)
+    out["text_encoder"] = txt.reload_pca(settings.pca_text_path) if txt else {"status": "not_loaded"}
+    try:
+        from ..recommenders.ume import load_tower
+        load_tower.cache_clear()
+        out["ume_towers"] = {"status": "cache_cleared"}
+    except Exception as error:                                  # noqa: BLE001
+        out["ume_towers"] = {"status": "error", "error": f"{type(error).__name__}: {error}"}
+    invalidate_catalog()
+    out["catalog_index"] = {"status": "invalidated"}
+    return out
 
 
 def _variant_counts(db: Session, exp_id: int) -> list[VariantMetrics]:
