@@ -802,6 +802,10 @@
     if (!id) return;
     const btn = $(buttonSel), original = btn.textContent;
     btn.disabled = true;
+    // D3: 요청 시작 시 어느 상품에 대한 액션인지 잡아 두고, 응답 처리 때 모달이 아직 **같은 상품** 인 경우에만
+    // 라벨을 바꾼다 (PR #90 재리뷰: 요청 중 모달을 닫고 다른 상품을 열면 응답이 새 버튼을 "✓ 담음" 으로 바꾸는 race).
+    // 이벤트는 요청 시점의 id 로 이미 서버에 가 있어 데이터 문제는 없다 — UI 피드백만 상품에 맞게 묶는다.
+    const forItem = String(id);
     try {
       // logEvent 는 silent 처리라 데모 중 서버 오류를 놓칠 수 있다 — 여기서는 await + 상태 코드 확인 후 라벨 갱신.
       const res = await fetch('/events', {method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -809,9 +813,11 @@
           ...(activeReco && activeReco.requestId && activeReco.position
               ? {request_id: activeReco.requestId, position: activeReco.position} : {})}))});
       if (!res.ok) throw new Error('HTTP ' + res.status);
-      btn.textContent = actedLabel;
+      if (!modal.hidden && modal.dataset.itemId === forItem) btn.textContent = actedLabel;
     } catch (error) {
-      btn.disabled = false; btn.textContent = original;
+      if (!modal.hidden && modal.dataset.itemId === forItem) {
+        btn.disabled = false; btn.textContent = original;
+      }
       setStatus(`담기 실패: ${error.message || error}`, 'error');
     }
   }
