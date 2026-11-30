@@ -100,6 +100,9 @@ class Event(Base):
     # 명세 2-5 노출 view 는 이 값이 있는 이벤트만 (/metrics/window user_click_through_v1 필터).
     request_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("recommend_requests.request_id"), index=True)
     position: Mapped[int | None] = mapped_column(Integer)                 # 1부터. 추천 목록의 몇 번째 자리였는지
+    # 평점 (C6): type="rating" 이벤트는 (user, item) 에 대한 1~5 점. 그 외 타입은 NULL.
+    # UME 는 평점 1~2점 상품을 고객 벡터 입력에서 제외 (명시적 '싫어함' 신호). 인기 집계 · 재학습에는 영향 없음.
+    rating: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)
 
 
