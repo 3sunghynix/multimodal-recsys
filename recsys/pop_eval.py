@@ -28,7 +28,7 @@ from recsys.eval.stats import paired_bootstrap  # noqa: E402
 from recsys.retrain import _tower_from_npz, load_events, split_holdout  # noqa: E402
 from sqlalchemy import select  # noqa: E402
 
-from app.models import User  # noqa: E402
+from app.models import Event, User  # noqa: E402
 from recsys.ume import DEFAULT, build_sequences, tower_vectors  # noqa: E402
 
 K, MAXU, HOLD, CHUNK, SEED = 12, 5000, 0.1, 500, 42
@@ -65,11 +65,14 @@ def split(ev: pd.DataFrame, how: str):
 
 
 def service_purchases(db, ids: np.ndarray) -> pd.DataFrame:
-    """평가용 구매 로그: 비 setup 구매, 이 데이터셋 상품, 시뮬레이터 고객 제외 (서비스 인기 통계와 같은 범위,
-    app/services/event_scope.py · #74). item_id는 ids 안의 순번으로 바꾼다. C2 · C3 · C4 평가가 함께 쓴다."""
+    """평가용 구매 로그: 비 setup 구매, 이 데이터셋 상품, 시뮬레이터 고객 제외, 적재 이력만(session_id 없음 — 화면 · 데모 구매 제외)
+    (서비스 인기 통계와 같은 범위, app/services/event_scope.py · #74 · #90 리뷰).
+    학습형 랭커 재학습(recsys.ranker_train)도 이 함수를 쓰므로 랭커는 적재 데이터로만 다시 학습한다 (화면 구매는 UME 타워 재학습에만). item_id는 ids 안의 순번으로 바꾼다. C2 · C3 · C4 평가가 함께 쓴다."""
     ev = load_events(db, 2**31 - 1)
     sim = np.array(db.scalars(select(User.id).where(User.source == "sim")).all(), np.int64)
-    ev = ev[(ev.type == "purchase") & ~ev.is_setup & ev.item_id.isin(ids) & ~ev.user_id.isin(sim)].copy()
+    live = np.array(db.scalars(select(Event.id).where(Event.type == "purchase", Event.session_id.is_not(None))).all(), np.int64)
+    ev = ev[(ev.type == "purchase") & ~ev.is_setup & ev.item_id.isin(ids) & ~ev.user_id.isin(sim)
+            & ~ev.event_id.isin(live)].copy()   # 실시간(session_id 있는) 구매 제외 — 2026 시각이 '마지막 7일' 평가 구간을 차지하지 않게
     ev["item_id"] = np.searchsorted(ids, ev.item_id.values)
     return ev
 

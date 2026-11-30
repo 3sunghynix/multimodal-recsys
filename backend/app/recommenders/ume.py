@@ -36,7 +36,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Event, Item
 from ..services.catalog_index import CatalogIndex, catalog_signature, get_index
-from ..services.event_scope import service_users
+from ..services.event_scope import dataset_end, service_users
 from ..services.ranker import CANDIDATES, candidate_features, log_price, predict, ranker_problem
 from ..services.rerank import DEFAULT as RERANK_DEFAULT
 from ..services.rerank import diversify
@@ -176,10 +176,11 @@ def _popularity_z(db: Session, source: str, item_ids: np.ndarray, days: int | No
         return cached["z"]
     q = service_users(select(Event.item_id, func.count()).join(Item, Item.id == Event.item_id)
                       .where(Event.type == "purchase", Item.source == source, non_setup))
-    latest = db.scalar(service_users(select(func.max(Event.created_at)).join(Item, Item.id == Event.item_id)
-                                     .where(Event.type == "purchase", Item.source == source, non_setup)))
-    if days is not None and latest is not None:
-        q = q.where(Event.created_at >= latest - timedelta(days=days))
+    latest = dataset_end(db, source)                               # 적재 이력의 마지막 구매 (실시간 구매가 창을 옮기지 않게)
+    if latest is not None:
+        q = q.where(Event.created_at <= latest)
+        if days is not None:
+            q = q.where(Event.created_at >= latest - timedelta(days=days))
     counts = dict(db.execute(q.group_by(Event.item_id)).all())
     c = np.log1p(np.array([counts.get(int(i), 0) for i in item_ids], np.float32))
     _pop_cache[source] = {"scope": scope, "raw": raw, "sig": sig, "z": (c - c.mean()) / (c.std() + 1e-6), "latest": latest}

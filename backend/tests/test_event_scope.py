@@ -91,3 +91,43 @@ def test_trainer_counts_training_types_only(Session):
          Event(user_id=real, item_id=ids[2], type="purchase", is_setup=True))
     with Session() as s:
         assert new_log_count(s, 0) == (3, 15)    # sim 클릭은 학습 데이터라 센다, view · search · setup 제외
+
+
+def test_live_purchases_do_not_move_reference_time(Session):
+    """화면 · 데모 구매(session_id 있음, 현재 시각)는 인기 창 · 랭커 t_ref 기준 시각을 옮기지 않고 창 안에도 안 들어간다 (#90 리뷰)."""
+    from app.services.event_scope import dataset_end
+    ids, real, _ = _setup(Session)
+    _add(Session, *[Event(user_id=real, item_id=ids[0], type="purchase", created_at=T0) for _ in range(3)],
+         Event(user_id=real, item_id=ids[1], type="purchase", created_at=T0 - timedelta(days=1)))
+    with Session() as s:
+        before = _popularity_z(s, "hm", np.array(ids), 7).copy()
+    _add(Session, *[Event(user_id=real, item_id=ids[2], type="purchase", session_id="demo", created_at=T0 + timedelta(days=2280))
+                    for _ in range(5)])
+    with Session() as s:
+        assert dataset_end(s, "hm") == T0
+        assert np.allclose(_popularity_z(s, "hm", np.array(ids), 7), before)          # H&M 최근 7일 창 그대로
+        assert _pop_cache["hm"]["latest"] == T0                                          # 랭커 t_ref도 그대로
+
+
+def test_live_purchases_excluded_from_all_time_popularity_and_eval(Session):
+    from recsys.pop_eval import service_purchases
+    ids, real, _ = _setup(Session)
+    _add(Session, Event(user_id=real, item_id=ids[0], type="purchase", created_at=T0),
+         *[Event(user_id=real, item_id=ids[1], type="purchase", session_id="demo", created_at=T0 + timedelta(days=2280))
+           for _ in range(5)])
+    with Session() as s:
+        z = _popularity_z(s, "hm", np.array(ids), None)
+        assert z[0] > z[1]                                                               # 실시간 구매 5건은 세지 않음
+        ev = service_purchases(s, np.array(sorted(ids)))
+        assert len(ev) == 1                                                              # 평가 · 랭커 학습도 적재 이력만
+
+
+def test_ranker_days_since_bought_clipped_for_live_purchases():
+    """기준 시각(적재 이력 끝) 뒤의 실시간 구매는 경과일 0 — 음수로 학습 분포 밖에 나가지 않게."""
+    from app.services.ranker import FEATURES, candidate_features
+    n, t = 3, np.datetime64("2020-09-01")
+    f = candidate_features(np.array([0, 1]), np.zeros(n), np.zeros(n), np.zeros(n), np.array([1, 1, 1]),
+                           np.array(["a", "a", "a"], object), np.array(["", "", ""], object), np.zeros(n),
+                           np.array([0, 1]), np.array([t - np.timedelta64(3, "D"), np.datetime64("2026-11-30")], "datetime64[ns]"), t, 2)
+    d = f[:, FEATURES.index("days_since_bought")]
+    assert d.tolist() == [3.0, 0.0]
