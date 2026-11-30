@@ -131,3 +131,23 @@ def test_ranker_days_since_bought_clipped_for_live_purchases():
                            np.array([0, 1]), np.array([t - np.timedelta64(3, "D"), np.datetime64("2026-11-30")], "datetime64[ns]"), t, 2)
     d = f[:, FEATURES.index("days_since_bought")]
     assert d.tolist() == [3.0, 0.0]
+
+
+def test_load_mark_makes_reference_time_independent_of_client_session(Session):
+    """적재 표시가 있으면 그 id 뒤의 이벤트는 session_id가 없어도 적재 이력이 아니다 (/events 직접 호출, #93 리뷰).
+    표시가 없으면 session_id 없는 이벤트를 적재 이력으로 본다 (이전 동작)."""
+    from app.models import LoadMark
+    from app.services.event_scope import dataset_end
+    ids, real, _ = _setup(Session)
+    _add(Session, Event(user_id=real, item_id=ids[0], type="purchase", created_at=T0))
+    late = Event(user_id=real, item_id=ids[1], type="purchase", created_at=T0 + timedelta(days=2280))   # session_id 없이
+    with Session() as s:
+        s.add(late)
+        s.commit()
+        assert dataset_end(s, "hm") == T0 + timedelta(days=2280)                # 표시 없음 → 잘못 셈 (이전 한계)
+        s.add(LoadMark(max_event_id=late.id - 1, sources="hm"))
+        s.commit()
+        _pop_cache.clear()
+        assert dataset_end(s, "hm") == T0                                         # 표시 이하만
+        from recsys.pop_eval import service_purchases
+        assert len(service_purchases(s, np.array(sorted(ids)))) == 1

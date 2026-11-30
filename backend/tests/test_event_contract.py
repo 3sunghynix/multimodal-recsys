@@ -346,3 +346,16 @@ def test_events_batch_autofill_then_resend_mix(client):
          "request_id": str(req_id), "position": 1, "event_id": eid},          # 같은 생략 상태 재전송
     ]}).json()
     assert body["created"] == 1 and body["duplicate"] == 1 and body["error"] == 0
+
+
+def test_event_with_request_id_gets_session_from_request(client):
+    """request_id만 있고 session_id를 생략하면 추천 요청의 세션으로 채운다 — 적재 이력(session_id 없음)과 구분 (#93 리뷰).
+    명시한 session_id는 그대로."""
+    c, _ = client
+    body = c.get("/recommend/1", params={"k": 3, "session_id": "s-demo"}).json()
+    req_id, items = body["request_id"], [int(r["product_id"]) for r in body["recommendations"]]
+    r = c.post("/events", json={"user_id": 1, "type": "purchase", "item_id": items[0], "request_id": req_id})
+    assert r.status_code == 201 and r.json()["session_id"] == "s-demo"
+    r = c.post("/events", json={"user_id": 1, "type": "click", "item_id": items[1], "request_id": req_id, "session_id": "other"})
+    assert r.status_code == 201 and r.json()["session_id"] == "other"
+

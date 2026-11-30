@@ -19,10 +19,10 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from sqlalchemy import insert, select
+from sqlalchemy import func, insert, select
 
 from app.db import SessionLocal, init_db, reset_db
-from app.models import Brand, Event, Item, ModelVersion, User
+from app.models import Brand, Event, Item, LoadMark, ModelVersion, User
 
 # 한 INSERT 로 보낼 행 수. 10만 상품 · 100만 이벤트가 시판 적재 규모.
 # 너무 작으면 왕복이 많아 느려지고 (ORM 패턴), 너무 크면 PG wal 압력·쿼리 파라미터 상한에 걸린다.
@@ -176,6 +176,8 @@ def load(db, data: Path, embeddings: Path | None = None, extract_images: bool = 
         n_ev += len(rows)
     print(f"events: {n_ev:,}건 · {time.perf_counter() - t:.1f}s")
 
+    if n_ev:                                                  # 적재 표시: 여기까지가 적재 이력 (인기 창 · 랭커 기준 시각, #93 리뷰)
+        db.add(LoadMark(max_event_id=int(db.scalar(select(func.max(Event.id)))), sources=",".join(sources)))
     if db.scalars(select(ModelVersion)).first() is None:     # 처음 적재면 기준 모델 등록
         db.add_all([ModelVersion(name="popularity", status="active"),
                     ModelVersion(name="brand_popularity", params={"top_brands": 2})])

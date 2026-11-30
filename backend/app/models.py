@@ -124,6 +124,17 @@ class Experiment(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
+class LoadMark(Base):
+    """데이터셋 적재 표시: 적재 스크립트(scripts/load_dev_subset.py)가 끝날 때 마지막 이벤트 id를 남긴다.
+    이 id 이하 = 적재 이력. 인기 창 · 랭커 t_ref · 배지 · 평가의 기준 시각(event_scope.dataset_end)이 클라이언트가
+    session_id를 붙였는지와 무관하게 정해진다 (#93 리뷰). 표시가 없는 DB는 session_id 없는 이벤트를 적재 이력으로 본다."""
+    __tablename__ = "load_marks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    max_event_id: Mapped[int] = mapped_column(Integer)
+    sources: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
 class RecommendRequest(Base):
     """추천 요청 1건 = 1 row. GET /recommend 가 응답 전에 insert.
     이벤트가 request_id 로 역조회해 모델/실험/variant 정보를 서버가 자동 채우는 기준
