@@ -298,6 +298,53 @@ def server_ab_section():
         st.caption("유의 기준 p<0.05. 노출 0인 그룹은 비교에서 제외됩니다. is_setup=True 이벤트는 집계에 포함되지 않습니다.")
     else:
         st.caption("비교할 변량 쌍이 없거나 노출 0입니다.")
+    analysis_block(stats.get("analysis"))
+
+
+DECISION_LABEL = {
+    "treatment_wins": "✅ 실험 그룹 우세 (주 지표 유의, 가드레일 통과)",
+    "treatment_loses": "⛔ 실험 그룹 열세 (주 지표 유의하게 낮음)",
+    "no_significant_difference": "➖ 유의한 차이 없음 (표본 충분)",
+    "underpowered": "⏳ 표본 부족 — 판정 보류",
+    "guardrail_fail": "⚠️ 가드레일 실패 — 채택 보류",
+    "invalid_srm": "🚫 배정 비율 불일치(SRM) — 결과 해석 불가",
+}
+
+
+def analysis_block(a):
+    """B3 분석 계획: 고객 단위 주 지표 · 가드레일 · 표본 수 · 판정 (서버 /stats 의 analysis)."""
+    if not a or a.get("status") != "ok":
+        return
+    st.markdown("**판정 (B3 분석 계획)** · 배정 단위 = 고객")
+    st.subheader(DECISION_LABEL.get(a["decision"], a["decision"]))
+    pct = st.column_config.NumberColumn(format="percent")
+    rows = [{"구분": "주 지표", "지표": c["metric"], "실험": c["treatment"], "기준률": c["baseline_rate"], "실험률": c["treatment_rate"],
+             "차이 95% CI": _ci(c["diff_ci_95"]), "p": c["p_value"], "p (Holm)": c.get("p_value_holm"), "p (BH)": None}
+            for c in a["primary"]]
+    rows += [{"구분": "보조", "지표": c["metric"], "실험": c["treatment"], "기준률": c["baseline_rate"], "실험률": c["treatment_rate"],
+              "차이 95% CI": _ci(c["diff_ci_95"]), "p": c["p_value"], "p (Holm)": c.get("p_value_holm"), "p (BH)": c.get("p_value_bh")}
+             for c in a["secondary"]]
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch",
+                 column_config={"기준률": pct, "실험률": pct, "p": st.column_config.NumberColumn(format="%.4f"),
+                                "p (Holm)": st.column_config.NumberColumn(format="%.4f"),
+                                "p (BH)": st.column_config.NumberColumn(format="%.4f")})
+    ctr = next((c for c in a["secondary"] if c["metric"] == "ctr" and c.get("design_effect")), None)
+    if ctr:
+        st.caption(f"CTR design effect {ctr['design_effect']:.1f} — 노출을 독립으로 본 Z-test(위 표)는 분산을 이만큼 과소평가합니다.")
+    g = pd.DataFrame([{"가드레일": x["name"], "실험": x.get("treatment", "전체"), "규칙": x["rule"],
+                       "값": x.get("value"), "통과": {True: "✅", False: "❌", None: "—"}[x["ok"]]} for x in a["guardrails"]])
+    st.dataframe(g, hide_index=True, width="stretch")
+    plan = a["sample_size"]
+    need, cur = plan.get("required_baseline_users"), plan.get("current_users")
+    mde = plan.get("current_mde_absolute")
+    st.caption(f"표본 수: 주 지표 기준률 {plan['baseline_rate']:.1%}에서 상대 {plan['mde_relative']:.0%} 차이를 "
+               f"검정력 {plan['power_target']:.0%}로 검출하려면 그룹당 약 {need:,}명 필요 · 현재 {cur[0]:,} / {cur[1]:,}명"
+               + (f" · 현재 검출 가능한 최소 차이 {mde:+.2%}p" if mde else "") if need else "표본 수: 기준률이 0 또는 1이라 계산 불가")
+
+
+def _ci(ci):
+    lo, hi = ci
+    return "계산 불가" if lo is None or hi is None else f"[{lo:+.2%}, {hi:+.2%}]"
 
 
 def ab_page():

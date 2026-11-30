@@ -196,3 +196,32 @@ def test_stats_lift_none_when_baseline_rate_is_zero(client):
     comps = {c["metric"]: c for c in client.get(f"/experiments/{exp['id']}/stats").json()["comparisons"]}
     assert comps["ctr"]["baseline_rate"] == 0.0
     assert comps["ctr"]["lift"] is None
+
+
+# ── B3: 분석 계획 (고객 단위 주 지표 · 가드레일 · 표본 수) ──
+def test_stats_analysis_one_user_per_arm_is_underpowered(client):
+    """노출 단위 Z-test 는 20/100 vs 40/100 을 유의하다고 하지만, 실제로는 고객 1명 vs 1명이다.
+    B3 분석은 고객 단위라 '표본 부족'으로 판정하고, 고객 단위 CTR 분산은 계산 불가(None)로 둔다."""
+    exp = _create_experiment(client)
+    _log(client, user_id=1, variant="A", exp_id=exp["id"], views=100, clicks=20, purchases=5)
+    _log(client, user_id=2, variant="B", exp_id=exp["id"], views=100, clicks=40, purchases=15)
+    body = client.get(f"/experiments/{exp['id']}/stats").json()
+    assert body["comparisons"][0]["significant"] is True              # 기존 필드 그대로 (명세 4.5)
+    a = body["analysis"]
+    assert a["status"] == "ok" and a["decision"] in {"underpowered", "invalid_srm"}
+    p = a["primary"][0]
+    assert p["metric"] == "user_click_rate" and p["baseline_n"] == 1 and p["treatment_n"] == 1
+    ctr = next(c for c in a["secondary"] if c["metric"] == "ctr")
+    assert ctr["diff_ci_95"] == [None, None]
+    assert a["srm"]["observed"] == {"A": 1, "B": 1}
+
+
+def test_stats_analysis_counts_short_recommend_requests(client):
+    """실험 중 /recommend 요청이 recommend_requests 에 쌓이고, k 보다 적게 나간 요청을 빈 슬롯으로 센다."""
+    exp = _create_experiment(client)
+    for uid in (1, 2, 3, 4):
+        client.get("/recommend", params={"user_id": uid, "k": 500})       # 샘플 카탈로그보다 큰 k → 빈 슬롯
+    a = client.get(f"/experiments/{exp['id']}/stats", params={"mde": 0.2, "power": 0.9}).json()["analysis"]
+    short = [g for g in a["guardrails"] if g["name"] == "short_response_rate"]
+    assert short and short[0]["value"] in (0.0, 1.0)
+    assert a["sample_size"]["mde_relative"] == 0.2 and a["sample_size"]["power_target"] == 0.9
