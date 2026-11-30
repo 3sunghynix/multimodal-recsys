@@ -155,11 +155,11 @@
     .reason.brand_match { background: #e6f7ee; border-color: #a9dfc0; color: #0d6b36; }
     .reason.popular { background: #fef3e6; border-color: #f5d5a7; color: #8a4e0a; }
     .reason.mab_exploration { background: #f3e6fb; border-color: #d8b6ee; color: #6a1b9a; }
-    /* 모달 액션 버튼 (D3): 세션 반영 데모용 — 장바구니 · 구매를 브라우저에서 바로 보냄 */
+    /* 모달 액션 버튼 (D3): add_to_cart 만 — click 은 카드 클릭으로 이미 보냄. 구매 버튼은 PR #90 리뷰 반영 제거
+       (purchase 가 _popularity_z 창을 데모 시각으로 이동시키는 문제 — 후속 PR 에서 "적재 시점 기준 시각 고정" 후 재추가). */
     .modal-actions { display: flex; gap: 8px; margin-top: 16px; }
     .modal-actions button { flex: 1; padding: 10px 14px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer;
-                            font-size: 14px; font-weight: 600; background: #fff; color: var(--fg); transition: all 0.15s; }
-    .modal-actions button.primary { background: var(--fg); color: #fff; border-color: var(--fg); }
+                            font-size: 14px; font-weight: 600; background: var(--fg); color: #fff; border-color: var(--fg); transition: all 0.15s; }
     .modal-actions button:hover { opacity: 0.85; }
     .modal-actions button:disabled { opacity: 0.5; cursor: default; }
     .modal-reason { font-size: 13px; color: var(--muted); margin-top: 8px; }
@@ -340,7 +340,6 @@
       <div class="modal-reason" id="modal-reason" hidden></div>
       <div class="modal-actions" id="modal-actions" hidden>
         <button id="modal-cart" type="button">장바구니 담기</button>
-        <button id="modal-buy" class="primary" type="button">구매하기</button>
       </div>
       <section class="modal-section" id="modal-kw-section" hidden>
         <h3>구매자 키워드</h3>
@@ -743,15 +742,6 @@
     section.hidden = false;
     actions.hidden = false;
     $('#modal-cart').disabled = false;
-    $('#modal-buy').disabled = false;
-  }
-
-  function logCardAction(itemId, type) {
-    logEvent({
-      type, item_id: itemId,
-      ...(activeReco && activeReco.requestId && activeReco.position
-          ? { request_id: activeReco.requestId, position: activeReco.position } : {}),
-    });
   }
 
   async function openDetail(itemId) {
@@ -771,7 +761,6 @@
     renderRecoSection(itemId);                                  // D3: reason + 버튼 즉시 세팅 (상품 상세와 독립)
     // D3: 같은 모달 재사용이라 이전 눌림 상태 초기화 (renderRecoSection 에서 disabled=false 로 리셋됨)
     $('#modal-cart').textContent = '장바구니 담기';
-    $('#modal-buy').textContent = '구매하기';
     try {
       const r = await fetch('/items/' + encodeURIComponent(itemId), { signal: controller.signal });
       if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -802,17 +791,31 @@
     openDetail(itemId);
   });
   $('#modal-close').addEventListener('click', closeDetail);
-  // D3: 모달의 장바구니 · 구매 버튼 — 지금 열려 있는 추천 상품에 대해 add_to_cart / purchase 이벤트 보냄.
-  // 다음 세션 추천이 이 세션의 담기/구매를 반영해 바뀌는 걸 발표 데모에서 바로 보여주기 위함 (services/session.py).
-  // 눌렀다는 피드백은 버튼 비활성 + 라벨 변경으로 (서버 성공 여부는 logEvent 가 silent 처리하므로 낙관적 업데이트).
-  function actionClicked(type, actedLabel, buttonSel) {
+  // D3: 모달의 장바구니 버튼 — 지금 열려 있는 추천 상품에 대해 add_to_cart 이벤트 보냄.
+  // 세션 반영 (services/session.py · session_click_ids) 은 click 만 본다. 담기 · 구매는 UME 장기 이력
+  // (HISTORY_TYPES = purchase · add_to_cart · click) 로 들어가 다음 세션 추천의 고객 벡터 입력에 포함된다
+  // (Amazon 은 산 상품 제외, H&M 은 남김). 데모에서 "담은 상품을 반영한 다음 추천" 효과 자체는 그대로.
+  // 구매 버튼은 _popularity_z 창이 데모 시각으로 이동해 H&M 인기가 전부 바뀌는 문제 (PR #90 리뷰) 로 보류 —
+  // "적재 시점 기준 시각 고정" 후속 PR 이후에 다시 켠다.
+  async function actionClicked(type, actedLabel, buttonSel) {
     const id = Number(modal.dataset.itemId || 0);
     if (!id) return;
-    logCardAction(id, type);
-    const btn = $(buttonSel); btn.textContent = actedLabel; btn.disabled = true;
+    const btn = $(buttonSel), original = btn.textContent;
+    btn.disabled = true;
+    try {
+      // logEvent 는 silent 처리라 데모 중 서버 오류를 놓칠 수 있다 — 여기서는 await + 상태 코드 확인 후 라벨 갱신.
+      const res = await fetch('/events', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(buildEvent({type, item_id: id,
+          ...(activeReco && activeReco.requestId && activeReco.position
+              ? {request_id: activeReco.requestId, position: activeReco.position} : {})}))});
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      btn.textContent = actedLabel;
+    } catch (error) {
+      btn.disabled = false; btn.textContent = original;
+      setStatus(`담기 실패: ${error.message || error}`, 'error');
+    }
   }
   $('#modal-cart').addEventListener('click', () => actionClicked('add_to_cart', '✓ 담음', '#modal-cart'));
-  $('#modal-buy').addEventListener('click', () => actionClicked('purchase', '✓ 구매', '#modal-buy'));
   modal.addEventListener('click', (event) => {
     if (event.target === modal) closeDetail();                  // overlay 클릭 (내부 모달 클릭은 무시)
   });
