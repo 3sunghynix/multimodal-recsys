@@ -146,3 +146,74 @@ def test_run_rejects_customer_count_mismatch(catalog, monkeypatch):
     monkeypatch.setattr(server_run, "ServerClient", FakeClient)
     with pytest.raises(ValueError, match="페르소나 고객"):
         server_run.run("http://x", N + 1, 1, 5, "t2", behavior=_behavior(catalog))
+
+
+# ── A4 대량 실행: --workers (고객 병렬) · --start (이어 돌리기) · 진행 표시 ──
+def _events_key(store):
+    return sorted((e["event_id"], e["type"], e["item_id"], bool(e.get("is_setup"))) for e in store.values())
+
+
+def test_parallel_persona_run_matches_sequential(catalog, monkeypatch):
+    """고객 병렬 실행이 순차 실행과 같은 이벤트를 만든다 (행동 추첨은 고객 · 세션 · 순위 · 행동으로만 정해짐)."""
+    monkeypatch.setattr(server_run, "ServerClient", FakeClient)
+    FakeClient.store, FakeClient.users = {}, {}
+    seq = server_run.run("http://x", N, 3, 5, "seq", behavior=_behavior(catalog))
+    a = _events_key(FakeClient.store)
+    FakeClient.store, FakeClient.users = {}, {}
+    par = server_run.run("http://x", N, 3, 5, "seq", behavior=_behavior(catalog), workers=4)
+    assert _events_key(FakeClient.store) == a
+    for key in ("recommend_calls", "events_created", "events_error"):
+        assert par[key] == seq[key]
+    assert par["behavior"]["by_persona"] == seq["behavior"]["by_persona"] and par["workers"] == 4
+
+
+def test_parallel_fixed_rate_is_deterministic(monkeypatch):
+    monkeypatch.setattr(server_run, "ServerClient", FakeClient)
+    runs = []
+    for _ in range(2):
+        FakeClient.store, FakeClient.users = {}, {}
+        r = server_run.run("http://x", 20, 2, 5, "fx", click_rate=0.3, purchase_rate=0.5, workers=3)
+        runs.append(_events_key(FakeClient.store))
+        assert r["recommend_calls"] == 40 and r["events_error"] == 0
+        assert sum(1 for e in FakeClient.store.values() if e["type"] == "view") == 20 * 2 * 5
+    assert runs[0] == runs[1]
+
+
+def test_start_resumes_from_customer(catalog, monkeypatch):
+    monkeypatch.setattr(server_run, "ServerClient", FakeClient)
+    FakeClient.store, FakeClient.users = {}, {}
+    r = server_run.run("http://x", N, 1, 5, "rs", behavior=_behavior(catalog), start=10, workers=2)
+    assert r["recommend_calls"] == N - 10 and r["start"] == 10
+    assert {idx for (_, idx) in FakeClient.users} == set(range(10, N))
+
+
+def test_parallel_failure_reports_resume_point(monkeypatch):
+    class Broken(FakeClient):
+        def recommend(self, user_id, session_id, k=10):
+            if ":c7:" in session_id:
+                raise RuntimeError("server down")
+            return super().recommend(user_id, session_id, k)
+    monkeypatch.setattr(server_run, "ServerClient", Broken)
+    FakeClient.store, FakeClient.users = {}, {}
+    logs = []
+    with pytest.raises(RuntimeError, match="server down"):
+        server_run.run("http://x", 12, 1, 3, "br", workers=1 + 1, log=logs.append)
+    assert any("--start" in m for m in logs)
+
+
+def test_progress_lines(monkeypatch):
+    monkeypatch.setattr(server_run, "ServerClient", FakeClient)
+    FakeClient.store, FakeClient.users = {}, {}
+    logs = []
+    server_run.run("http://x", 10, 1, 3, "pg", workers=2, progress_every=5, log=logs.append)
+    assert len([m for m in logs if m.startswith("[")]) == 2 and "[10/10]" in logs[-1]
+    logs.clear()
+    server_run.run("http://x", 10, 1, 3, "pg1", progress_every=5, log=logs.append)      # 순차 실행도 같은 표시
+    assert len(logs) == 2
+
+
+def test_run_rejects_bad_workers_or_start():
+    with pytest.raises(ValueError):
+        server_run.run("http://x", 10, 1, 3, "v", workers=0)
+    with pytest.raises(ValueError):
+        server_run.run("http://x", 10, 1, 3, "v", start=10)

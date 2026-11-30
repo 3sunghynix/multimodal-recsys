@@ -131,72 +131,153 @@ def _persona_events(client: ServerClient, rec: RecommendResponse, behavior, *, r
     return events
 
 
+def _customer_job(base_url: str, timeout: float, run_id: str, ci: int, sessions: int, k: int, *, seed: int,
+                  click_rate: float, purchase_rate: float, batch_size: int, behavior) -> dict:
+    """고객 1명의 전체 세션 (병렬 실행 단위). 고객끼리는 독립 — 고객 안의 세션 순서는 지킨다 (세션 반영).
+    고정 확률 모드의 난수는 고객마다 따로 (seed, 고객) — 실행 순서와 무관하게 같은 결과."""
+    client = ServerClient(base_url, timeout=timeout)
+    rng = random.Random(f"{seed}:{ci}")
+    c = {"recommend_calls": 0, "events_created": 0, "events_duplicate": 0, "events_error": 0}
+    pending: list[dict] = []
+
+    def flush(force=False):
+        nonlocal pending
+        while len(pending) >= batch_size or (force and pending):
+            chunk, pending = pending[:batch_size], pending[batch_size:]
+            r = client.send_events_batch(chunk)
+            c["events_created"] += r.get("created", 0)
+            c["events_duplicate"] += r.get("duplicate", 0)
+            c["events_error"] += r.get("error", 0)
+
+    if behavior is None:
+        user_id = client.ensure_customer(run_id, ci)
+    else:
+        user_id = client.ensure_customer(run_id, ci, persona=behavior.persona(ci))
+        pending.extend(_send_setup(client, behavior, run_id, ci, user_id))
+        flush(force=True)
+    for si in range(sessions):
+        sid = _session_id(run_id, ci, si)
+        rec = client.recommend(user_id, sid, k=k)
+        c["recommend_calls"] += 1
+        events = _build_impression_events(client, rec, run_id=run_id, customer_idx=ci, session_idx=si,
+                                          user_id=user_id, session_id=sid)
+        if behavior is None:
+            events += _simulate_behavior(client, rec, rng, run_id=run_id, customer_idx=ci, session_idx=si,
+                                         user_id=user_id, session_id=sid, click_rate=click_rate, purchase_rate=purchase_rate)
+        else:
+            events += _persona_events(client, rec, behavior, run_id=run_id, customer_idx=ci, session_idx=si,
+                                      user_id=user_id, session_id=sid)
+        pending.extend(events)
+        flush(force=True)                                       # 다음 세션 추천이 이 세션 클릭을 보도록
+    return c
+
+
+def _progress(done: int, total: int, t_start: float, counts: dict, log) -> None:
+    el = time.perf_counter() - t_start
+    eta = el / done * (total - done) if done else 0
+    log(f"[{done:,}/{total:,}] {el / 60:.1f}분 경과 · 남은 시간 약 {eta / 60:.0f}분 · 이벤트 {counts['events_created']:,}"
+        f" · 오류 {counts['events_error']:,}")
+
+
 def run(base_url: str, customers: int, sessions: int, k: int, run_id: str, *,
         click_rate: float = 0.10, purchase_rate: float = 0.02, seed: int = 42,
-        batch_size: int = 1000, timeout: float = 15.0, behavior=None) -> dict:
+        batch_size: int = 1000, timeout: float = 15.0, behavior=None,
+        workers: int = 1, start: int = 0, progress_every: int = 0, log=None) -> dict:
     """소규모 → 대량 모두 같은 코드. 재실행 시 멱등 — created · duplicate 집계로 확인 가능.
     behavior: None 이면 고정 확률, PersonaBehavior 면 페르소나 행동 (고객 수는 behavior 가 만든 고객 수와 같아야 함).
+    workers: 동시에 돌리는 고객 수 (A4 대량 실행용). 1이면 기존 순차 실행 그대로.
+    start: 이 고객 번호부터 (중간에 멈춘 실행 이어 돌리기 — 같은 run_id, 마지막 진행 표시 이후 번호).
+    progress_every: 고객 N명마다 진행 · 남은 시간 출력 (0이면 끔).
 
     반환: {customers, sessions, recommend_calls, events_created, events_duplicate, events_error, elapsed_sec[, behavior]}
     """
     if customers < 1 or sessions < 1:
         raise ValueError("--customers 와 --sessions 는 1 이상")
+    if workers < 1 or not 0 <= start < customers:
+        raise ValueError("--workers 는 1 이상, --start 는 0 ≤ start < customers")
     _check_run_id_fits(run_id, customers, sessions)
     if behavior is not None and len(behavior.customers) != customers:
         raise ValueError(f"페르소나 고객 {len(behavior.customers)}명 ≠ --customers {customers}")
 
-    client = ServerClient(base_url, timeout=timeout)
-    rng = random.Random(seed)
-
-    created = duplicate = error = recommend_calls = 0
-    pending: list[dict] = []
+    log = log or (lambda m: print(m, flush=True))
     t_start = time.perf_counter()
+    counts = {"recommend_calls": 0, "events_created": 0, "events_duplicate": 0, "events_error": 0}
+    if workers == 1:
+        client = ServerClient(base_url, timeout=timeout)
+        rng = random.Random(seed)
+        pending: list[dict] = []
 
-    def flush(force=False):
-        nonlocal pending, created, duplicate, error
-        while len(pending) >= batch_size or (force and pending):
-            chunk, pending = pending[:batch_size], pending[batch_size:]
-            result = client.send_events_batch(chunk)
-            created += result.get("created", 0)
-            duplicate += result.get("duplicate", 0)
-            error += result.get("error", 0)
+        def flush(force=False):
+            nonlocal pending
+            while len(pending) >= batch_size or (force and pending):
+                chunk, pending = pending[:batch_size], pending[batch_size:]
+                result = client.send_events_batch(chunk)
+                counts["events_created"] += result.get("created", 0)
+                counts["events_duplicate"] += result.get("duplicate", 0)
+                counts["events_error"] += result.get("error", 0)
 
-    for ci in range(customers):
-        if behavior is None:
-            user_id = client.ensure_customer(run_id, ci)
-        else:
-            user_id = client.ensure_customer(run_id, ci, persona=behavior.persona(ci))
-            pending.extend(_send_setup(client, behavior, run_id, ci, user_id))
-            flush(force=True)                                   # 첫 추천 전에 초기 이력이 서버에 있어야 개인화된다
-        for si in range(sessions):
-            sid = _session_id(run_id, ci, si)
-            rec = client.recommend(user_id, sid, k=k)
-            recommend_calls += 1
-
-            # 노출 (view × k) + 행동 (click · cart · purchase) 를 한 세션 안에서 모아 batch 로 전송
-            events = _build_impression_events(client, rec,
-                                               run_id=run_id, customer_idx=ci, session_idx=si,
-                                               user_id=user_id, session_id=sid)
+        for ci in range(start, customers):
             if behavior is None:
-                events += _simulate_behavior(client, rec, rng,
-                                              run_id=run_id, customer_idx=ci, session_idx=si,
-                                              user_id=user_id, session_id=sid,
-                                              click_rate=click_rate, purchase_rate=purchase_rate)
+                user_id = client.ensure_customer(run_id, ci)
             else:
-                events += _persona_events(client, rec, behavior, run_id=run_id, customer_idx=ci, session_idx=si,
-                                          user_id=user_id, session_id=sid)
-            pending.extend(events)
-            if behavior is not None:
-                flush(force=True)                               # 다음 세션 추천이 이 세션 클릭을 보도록 (세션 반영)
-            else:
-                flush()
+                user_id = client.ensure_customer(run_id, ci, persona=behavior.persona(ci))
+                pending.extend(_send_setup(client, behavior, run_id, ci, user_id))
+                flush(force=True)                               # 첫 추천 전에 초기 이력이 서버에 있어야 개인화된다
+            for si in range(sessions):
+                sid = _session_id(run_id, ci, si)
+                rec = client.recommend(user_id, sid, k=k)
+                counts["recommend_calls"] += 1
 
-    flush(force=True)
+                # 노출 (view × k) + 행동 (click · cart · purchase) 를 한 세션 안에서 모아 batch 로 전송
+                events = _build_impression_events(client, rec,
+                                                   run_id=run_id, customer_idx=ci, session_idx=si,
+                                                   user_id=user_id, session_id=sid)
+                if behavior is None:
+                    events += _simulate_behavior(client, rec, rng,
+                                                  run_id=run_id, customer_idx=ci, session_idx=si,
+                                                  user_id=user_id, session_id=sid,
+                                                  click_rate=click_rate, purchase_rate=purchase_rate)
+                else:
+                    events += _persona_events(client, rec, behavior, run_id=run_id, customer_idx=ci, session_idx=si,
+                                              user_id=user_id, session_id=sid)
+                pending.extend(events)
+                if behavior is not None:
+                    flush(force=True)                           # 다음 세션 추천이 이 세션 클릭을 보도록 (세션 반영)
+                else:
+                    flush()
+            done = ci - start + 1
+            if progress_every and done % progress_every == 0:
+                flush(force=True)
+                _progress(done, customers - start, t_start, counts, log)
+        flush(force=True)
+    else:
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        job = dict(seed=seed, click_rate=click_rate, purchase_rate=purchase_rate, batch_size=batch_size, behavior=behavior)
+        done, finished = 0, set()
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {pool.submit(_customer_job, base_url, timeout, run_id, ci, sessions, k, **job): ci
+                       for ci in range(start, customers)}
+            try:
+                for f in as_completed(futures):
+                    for key, v in f.result().items():           # 고객 하나 실패 → 예외 전파 (아래에서 이어 돌릴 번호 안내)
+                        counts[key] += v
+                    finished.add(futures[f])
+                    done += 1
+                    if progress_every and done % progress_every == 0:
+                        _progress(done, customers - start, t_start, counts, log)
+            except BaseException:
+                for f in futures:
+                    f.cancel()
+                resume = next((ci for ci in range(start, customers) if ci not in finished), customers)
+                log(f"중단: 완료 고객 {len(finished):,}명. 이어 돌리려면 같은 --run-id 로 --start {resume} "
+                    f"(그 번호부터 다시 — 진행 중이던 고객은 처음부터 다시 돈다)")
+                raise
 
     out = {
-        "customers": customers, "sessions": sessions, "k": k,
-        "recommend_calls": recommend_calls,
-        "events_created": created, "events_duplicate": duplicate, "events_error": error,
+        "customers": customers, "sessions": sessions, "k": k, "start": start, "workers": workers,
+        "recommend_calls": counts["recommend_calls"],
+        "events_created": counts["events_created"], "events_duplicate": counts["events_duplicate"],
+        "events_error": counts["events_error"],
         "elapsed_sec": round(time.perf_counter() - t_start, 1),
     }
     if behavior is not None:
@@ -221,6 +302,9 @@ def main():
                     help="페르소나 행동: 적재에 쓴 카탈로그 폴더 (items.parquet · events.parquet). 없으면 고정 확률")
     ap.add_argument("--item-snapshot", type=Path, default=None,
                     help="페르소나 행동: 서버 상품 id 표 (scripts.export_simulator_items 결과)")
+    ap.add_argument("--workers", type=int, default=1, help="동시에 돌리는 고객 수 (대량 실행 4 ~ 8). 1이면 순차")
+    ap.add_argument("--start", type=int, default=0, help="이 고객 번호부터 (중단된 실행 이어 돌리기, 같은 --run-id)")
+    ap.add_argument("--progress-every", type=int, default=0, help="고객 N명마다 진행 · 남은 시간 출력")
     args = ap.parse_args()
     behavior = None
     if args.catalog or args.item_snapshot:
@@ -234,9 +318,11 @@ def main():
         run_id=args.run_id,
         click_rate=args.click_rate, purchase_rate=args.purchase_rate,
         seed=args.seed, behavior=behavior,
+        workers=args.workers, start=args.start, progress_every=args.progress_every,
     )
     args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    name = "summary.json" if args.start == 0 else f"summary_from_{args.start}.json"   # 이어 돌린 실행은 따로 저장
+    (args.out / name).write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(summary, ensure_ascii=False, indent=2))
 
 
