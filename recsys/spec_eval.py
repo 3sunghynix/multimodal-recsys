@@ -11,7 +11,11 @@
 - 시드: 42 (고객 표본 · 부트스트랩 seed 0은 recsys.eval.stats 기본값).
 - 지표: 추천 k = 50 (Coverage = 평가 고객 전체에서 상위 50에 한 번이라도 나온 상품 수 / 데이터셋 상품 수), 후보 Recall@300.
   정의는 recsys/eval/metrics.py (지표정의.md). 참고로 MAP@12도 같이 낸다.
-- 모델 (운영 가중치 `{source}_test_pca`, 서빙과 같은 사용자 벡터 · 인기 · 브랜드 정의 — ranker_eval.Catalog/Users):
+- 타워: **이 분할의 이력(train + valid)만으로 새로 학습** (recsys.ume.train_tower, 운영과 같은 구조 · 하이퍼파라미터, seed 42).
+  운영 타워(`{source}_test_pca`)는 원본 데이터의 train + valid(H&M ~2020-09-15, Amazon ~2023-03-27)로 학습해서,
+  서비스 DB 구매(H&M ~2020-09-08, Amazon ~2023-03-07)의 test 구간을 이미 봤다 → 그대로 채점하면 누수.
+  `--served-towers`로 운영 타워 결과도 낼 수 있지만 참고용 (낙관적).
+- 모델 (서빙과 같은 사용자 벡터 · 인기 · 브랜드 정의 — ranker_eval.Catalog/Users):
   - popularity: 인기 z (H&M 최근 7일 · Amazon 전체) — 명세 기준선 "인기도 기반 추천"
   - two_tower:  z(text) + z(image) — 명세 기준선 "Two-Tower 단독 (Ranking 없이 후보만)"
   - ume:        운영 규칙 = two_tower + γ · 인기 z [+ β · 선호 브랜드] (γ = 1, Amazon β = 2)
@@ -19,8 +23,6 @@
   학습형 랭커(H&M)는 학습 라벨이 마지막 7일이라 이 test 구간과 겹친다 → 여기서 채점하지 않는다 (ranker_eval의 중첩 분할 결과를 쓴다).
 - 개선율: ume − 각 기준선, 고객 단위 짝지은 부트스트랩 1,000회 95% 구간.
 
-주의: 운영 타워(`{source}_test_pca`)는 원본 데이터(processed)의 train + valid로 학습했다. 서비스 DB 구매 로그는 그 원본에서 온
-최근 기간이라, test 구간 구매가 타워 학습에 쓰였을 수 있다 → 타워 점수는 낙관적일 수 있다 (인기 기준선은 영향 없음). 리포트에 적는다.
 """
 from __future__ import annotations
 
@@ -88,19 +90,42 @@ def summarize(recs: dict[str, np.ndarray], users: np.ndarray, truth: pd.DataFram
     return out
 
 
-def evaluate(db, ix, source: str, max_users: int = MAXU, chunk: int = 250) -> dict:
+def train_split_towers(ix, source: str, history: pd.DataFrame, out_dir: Path, log=print) -> Path:
+    """이 분할의 이력만으로 텍스트 · 이미지 타워를 새로 학습해 out_dir/{text,image}/ 에 저장 (Catalog가 읽는 형식)."""
+    import time
+    from recsys.ume import DEFAULT, build_sequences, save_tower, train_tower
+    rows = np.flatnonzero(ix.sources == source)
+    X = {"text": np.ascontiguousarray(ix.text[rows], np.float32), "image": np.ascontiguousarray(ix.image[rows], np.float32)}
+    p = dict(DEFAULT)
+    seq = build_sequences(history, p["max_hist"])
+    log(f"[{source}] 타워 새로 학습: 표본 {len(seq.samples()):,} · 이력 끝 {history.ts.max()}")
+    for m in ("text", "image"):
+        t = time.time()
+        model = train_tower(X[m], seq, p, "cpu", True, log)
+        save_tower(model, out_dir / m, p, {"source": source, "modality": m, "split": "spec_811",
+                                           "trained_until": str(history.ts.max())})
+        log(f"[{source}] {m} 학습 {time.time() - t:.0f}s")
+    return out_dir
+
+
+def evaluate(db, ix, source: str, max_users: int = MAXU, chunk: int = 250, served_towers: bool = False,
+             tower_root: Path = Path("/data/models/spec_eval")) -> dict:
     sys.path.insert(0, "/app")
     from recsys.pop_eval import BETA, service_purchases, zrows
     from recsys.ranker_eval import EXCLUDE, GAMMA, Catalog, Users
-    cat = Catalog(db, ix, source)
-    ev = service_purchases(db, cat.ids)
+    rows = np.flatnonzero(ix.sources == source)
+    ev = service_purchases(db, ix.ids[rows])
     history, users, truth, bounds = split_811(ev, max_users)
+    tower_dir = None if served_towers else train_split_towers(ix, source, history, tower_root / source)
+    cat = Catalog(db, ix, source, tower_dir=tower_dir)
+    trained_until = json.loads(((tower_dir or Path(f"/data/models/ume/{source}_test_pca")) / "text/config.json")
+                               .read_text()).get("trained_until")
     us = Users(cat, history, users)
     empty = (np.array([], np.int64), None)
     parts = {m: [] for m in MODELS}
     for s in range(0, len(users), chunk):
         sl = slice(s, s + chunk)
-        rows = np.arange(sl.start, min(sl.stop, len(users)))
+        rws = np.arange(sl.start, min(sl.stop, len(users)))
         tt = zrows(us.U["text"][sl] @ cat.V["text"].T) + zrows(us.U["image"][sl] @ cat.V["image"].T)
         rule = tt + GAMMA * us.pz[None, :]
         if source in BETA:
@@ -108,13 +133,16 @@ def evaluate(db, ix, source: str, max_users: int = MAXU, chunk: int = 250) -> di
         scores = {"popularity": np.broadcast_to(us.pz, tt.shape).copy(), "two_tower": tt, "ume": rule}
         for name, S in scores.items():
             if source in EXCLUDE:
-                for r, u in enumerate(rows):
+                for r, u in enumerate(rws):
                     S[r, us.bought.get(u, empty)[0]] = -np.inf
             parts[name].append(top_k(S, K_CAND))
     recs = {m: np.concatenate(p) for m, p in parts.items()}
     return {"source": source, "catalog_items": int(cat.n), "purchases": int(len(ev)), "eval_users": int(len(users)),
-            "truth_pairs": int(len(truth)), "split": bounds, "params": {"gamma": GAMMA, "beta": BETA.get(source),
-            "exclude_bought": source in EXCLUDE, "towers": f"{source}_test_pca", "seed": SEED},
+            "truth_pairs": int(len(truth)), "split": bounds,
+            "params": {"gamma": GAMMA, "beta": BETA.get(source), "exclude_bought": source in EXCLUDE, "seed": SEED,
+                       "towers": "served (leaky, reference only)" if served_towers else "trained on this split",
+                       "towers_trained_until": trained_until,
+                       "leak_free": (not served_towers) or (trained_until is not None and trained_until <= bounds["valid_end"])},
             "models": summarize(recs, users, truth, cat.n)}
 
 
@@ -123,6 +151,7 @@ def main():
     ap.add_argument("sources", nargs="*", default=["hm", "amazon"])
     ap.add_argument("--max-users", type=int, default=MAXU)
     ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--served-towers", action="store_true", help="운영 타워로 채점 (test 구간을 이미 봐서 낙관적 — 참고용)")
     a = ap.parse_args()
     sys.path.insert(0, "/app")
     from app.db import SessionLocal
@@ -131,7 +160,7 @@ def main():
     ix = get_index(db)
     res = {"spec_thresholds": SPEC, "k": {"rec": K_REC, "candidates": K_CAND}}
     for src in a.sources:
-        res[src] = evaluate(db, ix, src, a.max_users)
+        res[src] = evaluate(db, ix, src, a.max_users, served_towers=a.served_towers)
         m = res[src]["models"]
         for name in MODELS:
             x = m[name]
