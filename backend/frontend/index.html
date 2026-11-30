@@ -148,6 +148,22 @@
     .modal-kws { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
     .modal-kws li { display: flex; gap: 8px; align-items: baseline; font-size: 13px; }
     .modal-kws .why { color: var(--muted); font-size: 12px; }
+    /* 추천 사유 칩 (D3): 서버 응답의 reason · is_exploration 을 info 영역 (브랜드 줄) 에 작은 라벨로 */
+    .reason { display: inline-block; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 3px;
+              background: var(--surface); border: 1px solid var(--line); color: var(--fg); letter-spacing: 0.2px; margin-left: 6px; vertical-align: middle; }
+    .reason.personalized { background: #e8f0ff; border-color: #b7cbf5; color: #1a46b8; }
+    .reason.brand_match { background: #e6f7ee; border-color: #a9dfc0; color: #0d6b36; }
+    .reason.popular { background: #fef3e6; border-color: #f5d5a7; color: #8a4e0a; }
+    .reason.mab_exploration { background: #f3e6fb; border-color: #d8b6ee; color: #6a1b9a; }
+    /* 모달 액션 버튼 (D3): 세션 반영 데모용 — 장바구니 · 구매를 브라우저에서 바로 보냄 */
+    .modal-actions { display: flex; gap: 8px; margin-top: 16px; }
+    .modal-actions button { flex: 1; padding: 10px 14px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer;
+                            font-size: 14px; font-weight: 600; background: #fff; color: var(--fg); transition: all 0.15s; }
+    .modal-actions button.primary { background: var(--fg); color: #fff; border-color: var(--fg); }
+    .modal-actions button:hover { opacity: 0.85; }
+    .modal-actions button:disabled { opacity: 0.5; cursor: default; }
+    .modal-reason { font-size: 13px; color: var(--muted); margin-top: 8px; }
+    .modal-reason b { color: var(--fg); font-weight: 700; }
 
     /* ───── Empty + Debug ───── */
     .empty { padding: 48px 0; text-align: center; color: var(--muted); font-size: 14px; }
@@ -320,6 +336,12 @@
       <h2 class="modal-title" id="modal-title"></h2>
       <div class="modal-price" id="modal-price"></div>
       <span class="modal-category" id="modal-category"></span>
+      <!-- D3: 추천에서 왔을 때만 보이는 사유 + 데모용 행동 버튼. 검색 결과 클릭은 숨김. -->
+      <div class="modal-reason" id="modal-reason" hidden></div>
+      <div class="modal-actions" id="modal-actions" hidden>
+        <button id="modal-cart" type="button">장바구니 담기</button>
+        <button id="modal-buy" class="primary" type="button">구매하기</button>
+      </div>
       <section class="modal-section" id="modal-kw-section" hidden>
         <h3>구매자 키워드</h3>
         <ul class="modal-kws" id="modal-kws"></ul>
@@ -403,6 +425,17 @@
     return chip;
   }
 
+  // 추천 사유 라벨 (D3): 서버가 돌려주는 reason / is_exploration / score_basis 를 한 글자로 요약.
+  // reason: popular · brand_match · personalized · mab_exploration (routers/recommend.py _REASON)
+  const REASON_LABEL = { personalized: '개인화', brand_match: '브랜드', popular: '인기', mab_exploration: '탐색' };
+  const BASIS_LABEL = { ranker_probability: '학습형 랭커', ume_zscore: 'UME 점수', rank_percentile: '데이터셋 순위', rank_placeholder: '탐색 슬롯', event_weight_sum: '인기 가중합' };
+  function reasonChip(meta) {
+    const key = meta.is_exploration ? 'mab_exploration' : meta.reason;
+    const chip = textElement('span', 'reason ' + (key || ''), REASON_LABEL[key] || key || '');
+    chip.title = `사유: ${REASON_LABEL[key] || key}\n점수: ${BASIS_LABEL[meta.score_basis] || meta.score_basis}`;
+    return chip;
+  }
+
   function setStatus(message, kind = '') {
     statusEl.className = 'status-bar' + (kind ? ' ' + kind : '');
     statusEl.textContent = message;
@@ -477,8 +510,10 @@
       if (item.price != null) priceEl.title = '1 USD = 1,300 KRW 고정 환산';
       // 서버가 brand_name 을 돌려주면 그걸 쓰고, 없을 때만 ID 로 폴백.
       const brandText = item.brand_name || (item.brand_id ? 'BRAND #' + item.brand_id : '');
-      info.append(textElement('div', 'brand', brandText),
-        textElement('div', 'title', item.title), priceEl);
+      const brandRow = textElement('div', 'brand', brandText);
+      // D3: 추천 사유 칩 — 추천 응답일 때만 (검색 결과에는 reco 없음)
+      if (item.reco) brandRow.append(reasonChip(item.reco));
+      info.append(brandRow, textElement('div', 'title', item.title), priceEl);
       if (item.variantCount) info.append(textElement('div', 'variants', `다른 색상 ${item.variantCount}개`));
       if ((item.badges || []).length) {
         const kws = textElement('div', 'kws', '');
@@ -588,16 +623,25 @@
       const items = rec.items.length ? await requestJson(`/items?ids=${rec.items.join(',')}`, {}, signal) : [];
       if (!current()) return;
       // 같은 옷의 다른 색상은 목록에 한 번만 나오고 variant_ids 로 함께 온다 → 카드에 "다른 색상 N개"
-      const variantCount = Object.fromEntries((rec.recommendations || []).map((r) => [r.product_id, (r.variant_ids || []).length]));
-      items.forEach((item) => { item.variantCount = variantCount[String(item.id)] || 0; });
+      // D3: 상품마다 reason · is_exploration · score_basis 를 함께 넘겨서 카드/모달에서 쓴다 (세션 반영도 request_id/position 그대로)
+      const metaById = Object.fromEntries((rec.recommendations || []).map((r) => [String(r.product_id), r]));
+      items.forEach((item) => {
+        const meta = metaById[String(item.id)] || {};
+        item.variantCount = (meta.variant_ids || []).length;
+        item.reco = { reason: meta.reason, is_exploration: meta.is_exploration, score_basis: meta.score_basis,
+                      position: meta.position, model: rec.model, variant: rec.variant };
+      });
       const variant = rec.variant ? ` · A/B: ${rec.variant}` : '';
       render(items, `고객 #${userId} 추천`, `모델: ${rec.model}${variant} · ${items.length}개`);
       setStatus(`✓ 추천 완료 · ${items.length}개`, 'ok');
       // 이벤트연결규약 (톡방 결정 3): 추천 응답에 request_id/position 이 붙어 오면 그걸 각 상품에 매핑해
-      // 노출 view 를 /events/batch 로 1회 보낸다. 이후 카드 클릭도 같은 request_id/position 을 재사용.
-      recommendContext = { requestId: rec.request_id || null, positionOf: new Map() };
+      // 노출 view 를 /events/batch 로 1회 보낸다. 이후 카드 클릭 · 모달 담기/구매도 같은 request_id/position 을 재사용.
+      // D3: metaOf 에 reason · score_basis · is_exploration 도 같이 담아 모달에서 꺼내 쓴다.
+      recommendContext = { requestId: rec.request_id || null, model: rec.model, variant: rec.variant || null,
+                           positionOf: new Map(), metaOf: new Map() };
       (rec.recommendations || []).forEach((r) => {
         recommendContext.positionOf.set(String(r.product_id), r.position);
+        recommendContext.metaOf.set(String(r.product_id), r);
       });
       if (rec.request_id) {
         logEventsBatch((rec.recommendations || []).map((r) => ({
@@ -679,11 +723,43 @@
     }
   }
 
+  // D3: 모달 열릴 때 현재 상품의 추천 메타 (null 이면 검색 결과 직행 등 추천 컨텍스트 밖)
+  let activeReco = null;
+
+  // D3: 추천 사유 + 액션 버튼 섹션 — reco 가 있으면 보이고, 없으면 (검색 등) 숨김
+  function renderRecoSection(itemId) {
+    const meta = recommendContext.metaOf && recommendContext.metaOf.get(String(itemId));
+    activeReco = meta ? { requestId: recommendContext.requestId, position: meta.position } : null;
+    const section = $('#modal-reason'), actions = $('#modal-actions');
+    if (!meta) { section.hidden = true; actions.hidden = true; return; }
+    const key = meta.is_exploration ? 'mab_exploration' : meta.reason;
+    const parts = [textElement('b', '', REASON_LABEL[key] || key || '-')];
+    const basis = BASIS_LABEL[meta.score_basis] || meta.score_basis;
+    const extras = [basis];
+    if (recommendContext.model) extras.push(`모델 ${recommendContext.model}`);
+    if (recommendContext.variant) extras.push(`A/B ${recommendContext.variant}`);
+    parts.push(document.createTextNode(` · ${extras.join(' · ')} · 순위 #${meta.position}`));
+    section.replaceChildren(document.createTextNode('추천 사유: '), ...parts);
+    section.hidden = false;
+    actions.hidden = false;
+    $('#modal-cart').disabled = false;
+    $('#modal-buy').disabled = false;
+  }
+
+  function logCardAction(itemId, type) {
+    logEvent({
+      type, item_id: itemId,
+      ...(activeReco && activeReco.requestId && activeReco.position
+          ? { request_id: activeReco.requestId, position: activeReco.position } : {}),
+    });
+  }
+
   async function openDetail(itemId) {
     if (activeDetail) activeDetail.abort();
     const controller = new AbortController();
     activeDetail = controller;
     modal.hidden = false;
+    modal.dataset.itemId = String(itemId);                      // D3: 액션 버튼이 어느 상품인지 알아야 함
     document.body.style.overflow = 'hidden';                    // 배경 스크롤 잠금
     // 로딩 중에는 제목만 비우고 나머지는 이전 값 유지해도 되지만, 혼동 방지로 간단히 자리만 잡는다.
     $('#modal-title').textContent = '불러오는 중…';
@@ -692,6 +768,10 @@
     $('#modal-category').textContent = '';
     $('#modal-desc-section').hidden = true;
     $('#modal-kw-section').hidden = true;
+    renderRecoSection(itemId);                                  // D3: reason + 버튼 즉시 세팅 (상품 상세와 독립)
+    // D3: 같은 모달 재사용이라 이전 눌림 상태 초기화 (renderRecoSection 에서 disabled=false 로 리셋됨)
+    $('#modal-cart').textContent = '장바구니 담기';
+    $('#modal-buy').textContent = '구매하기';
     try {
       const r = await fetch('/items/' + encodeURIComponent(itemId), { signal: controller.signal });
       if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -722,6 +802,17 @@
     openDetail(itemId);
   });
   $('#modal-close').addEventListener('click', closeDetail);
+  // D3: 모달의 장바구니 · 구매 버튼 — 지금 열려 있는 추천 상품에 대해 add_to_cart / purchase 이벤트 보냄.
+  // 다음 세션 추천이 이 세션의 담기/구매를 반영해 바뀌는 걸 발표 데모에서 바로 보여주기 위함 (services/session.py).
+  // 눌렀다는 피드백은 버튼 비활성 + 라벨 변경으로 (서버 성공 여부는 logEvent 가 silent 처리하므로 낙관적 업데이트).
+  function actionClicked(type, actedLabel, buttonSel) {
+    const id = Number(modal.dataset.itemId || 0);
+    if (!id) return;
+    logCardAction(id, type);
+    const btn = $(buttonSel); btn.textContent = actedLabel; btn.disabled = true;
+  }
+  $('#modal-cart').addEventListener('click', () => actionClicked('add_to_cart', '✓ 담음', '#modal-cart'));
+  $('#modal-buy').addEventListener('click', () => actionClicked('purchase', '✓ 구매', '#modal-buy'));
   modal.addEventListener('click', (event) => {
     if (event.target === modal) closeDetail();                  // overlay 클릭 (내부 모달 클릭은 무시)
   });
