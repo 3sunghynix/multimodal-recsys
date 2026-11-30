@@ -6,15 +6,20 @@
 - 시뮬레이터 고객(`users.source = "sim"`): 재학습 · A/B 실험용 가상 행동이다. 서비스 인기 통계에서는 뺀다
   (`settings.popularity_include_sim`으로 켤 수 있음). 시뮬레이터 구매는 현재 시각이라 H&M "최근 7일" 인기 창을
   통째로 차지하기 때문이다. 재학습 데이터 · 카운터에는 그대로 들어간다.
+- 기준 시각(dataset_end): 인기 "최근 N일" 창 · 학습형 랭커 경과일(t_ref) · 구매 로그 배지의 기준은 **적재한 데이터셋 이력**
+  (`session_id` 없는 이벤트)의 마지막 구매 시각으로 고정한다. 화면 · 시뮬레이터 · 데모 이벤트는 모두 `session_id`를 붙이므로
+  (이벤트연결규약 결정 2) 현재 시각(2026) 구매가 2020년 데이터의 창을 옮기지 않는다 — 구매 버튼 한 번에 H&M 인기 점수가 전부
+  바뀌던 문제 (#90 리뷰, 시뮬레이터를 뺀 #74와 같은 이유). 실시간 구매는 그 창 밖이라 인기에 안 들어가고, 고객의 장기 이력
+  (UME 입력)으로 다음 추천에 반영된다. `session_id` 없이 `/events`를 직접 부르면 적재 이력으로 취급되니 데모는 붙여서 보낸다.
 - 재학습 카운터: 학습 정답으로 쓰는 종류(TRAINING_TYPES = recsys.retrain.WEIGHTS)만 센다 — trainer는 new_log_count,
   CT 루프는 /metrics/log-delta?types=click,add_to_cart,purchase (#70). 노출 view만으로 "새 로그 1만 건"이 차서
   학습할 것 없는 재학습이 돌지 않게 한다.
 """
-from sqlalchemy import or_
+from sqlalchemy import func, or_, select
 from sqlalchemy.sql import Select
 
 from ..config import settings
-from ..models import Event, User
+from ..models import Event, Item, User
 
 TRAINING_TYPES = ("purchase", "add_to_cart", "click")
 
@@ -29,3 +34,16 @@ def service_users(q: Select) -> Select:
     if settings.popularity_include_sim:
         return q
     return q.join(User, User.id == Event.user_id).where(User.source != "sim")
+
+
+def loaded_history():
+    """적재한 데이터셋 이력 (session_id 없음). 화면 · 시뮬레이터 · 데모 이벤트는 session_id를 붙인다."""
+    return Event.session_id.is_(None)
+
+
+def dataset_end(db, source: str):
+    """그 데이터셋 적재 이력의 마지막 서비스 구매 시각 (비 setup · 시뮬레이터 제외 · session_id 없음). 없으면 None.
+    인기 창 · 랭커 t_ref · 구매 로그 배지가 같은 값을 쓴다."""
+    return db.scalar(service_users(select(func.max(Event.created_at)).join(Item, Item.id == Event.item_id)
+                                   .where(Event.type == "purchase", Item.source == source, Event.is_setup == False,  # noqa: E712
+                                          loaded_history())))

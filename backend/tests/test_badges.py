@@ -107,3 +107,15 @@ def test_load_badges_replaces_review_rows(env):
         assert r == {"inserted": 1, "items": 1, "missing_items": 1}
         assert [b.label for b in db.query(ItemBadge).all()] == ["비침 주의"]    # 기존 리뷰 배지 4개는 지우고 다시
         assert load(db, df)["inserted"] == 1 and db.query(ItemBadge).count() == 1   # 다시 실행해도 안전
+
+
+def test_live_purchase_does_not_change_log_badges(env):
+    """구매 버튼(session_id 있음, 현재 시각) 한 번이 '최근 인기 · 급상승' 창을 옮기지 않는다 (#90 리뷰)."""
+    Session, ids, _ = env
+    with Session() as db:
+        before = badges_mod.log_badges(db, ids["hm"])
+        u = db.query(User).filter_by(source="hm").first()
+        db.add_all([Event(user_id=u.id, item_id=ids["hm"][7], type="purchase", session_id="demo",
+                          created_at=datetime(2026, 11, 30)) for _ in range(10)])
+        db.commit()
+        assert badges_mod.log_badges(db, ids["hm"]) == before

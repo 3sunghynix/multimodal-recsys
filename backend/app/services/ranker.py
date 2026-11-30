@@ -7,7 +7,8 @@
   pop_z                인기 z (서비스 인기 정의, ume._popularity_z)
   brand_match          고객 구매 중 최다 브랜드와 같은 브랜드
   bought_n             같은 상품을 산 횟수
-  days_since_bought    그 상품을 마지막으로 산 뒤 경과일 (기준 = 그 데이터셋 서비스 구매의 마지막 시각, 안 샀으면 결측)
+  days_since_bought    그 상품을 마지막으로 산 뒤 경과일 (기준 = 그 데이터셋 적재 이력의 마지막 구매 시각 event_scope.dataset_end,
+                       그 뒤 실시간 구매는 0, 안 샀으면 결측)
   variant_bought       같은 옷(색상 변형 묶음)의 다른 상품을 산 적 있음
   cat_share            고객 구매 중 같은 소분류 비율
   price_gap            log(1 + 가격) − 고객 구매 평균 log(1 + 가격)
@@ -56,7 +57,7 @@ def candidate_features(cand: np.ndarray, s_text: np.ndarray, s_image: np.ndarray
                 last[i] = t
         t_ref = np.datetime64(t_ref, "ns")
         for r in np.flatnonzero(hit):
-            f[r, 6] = (t_ref - last[int(cand[r])]) / np.timedelta64(1, "D")
+            f[r, 6] = max(0.0, (t_ref - last[int(cand[r])]) / np.timedelta64(1, "D"))   # 기준 시각 뒤 구매(실시간)는 0일
         bv = {v for v in variants[bought].tolist() if v}
         f[:, 7] = [bool(v) and v in bv for v in variants[cand].tolist()]
         bc = [c for c in cats[bought].tolist() if c]

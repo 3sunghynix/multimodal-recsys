@@ -3,7 +3,7 @@
 - 리뷰 배지 (Amazon): item_badges 테이블 (recsys/review_badges.py가 리뷰 429만 건에서 계산 → scripts/load_badges.py).
   예: 작게 나와요 · 착용감 좋음 · 비침 주의 · 체형 보정 · 출근룩. 근거 = 리뷰 N건 중 M건, 같은 카테고리 평균의 몇 배.
 - 구매 로그 배지 (두 데이터셋): 요청 때 계산 · 캐시. 로그가 쌓이면 바뀐다 (시뮬레이터 고객 제외 — 인기 통계와 같은 범위).
-  최근 인기 = 최근 창(그 데이터셋 서비스 구매의 마지막 시각 기준 H&M 7일 · Amazon 28일) 구매 5건 이상이고 같은 카테고리 상위 3%.
+  최근 인기 = 최근 창(그 데이터셋 적재 이력의 마지막 구매 시각 기준 — event_scope.dataset_end H&M 7일 · Amazon 28일) 구매 5건 이상이고 같은 카테고리 상위 3%.
   급상승   = 최근 창 구매 8건 이상이고 직전 같은 길이 창의 3배 이상.
 카드에는 최대 MAX_CARD개: 구매 로그 배지 → 리뷰 배지(주의 먼저, 카테고리 대비 배수 순 — 적재 때 정한 rank).
 """
@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Event, Item, ItemBadge
 from .catalog_index import catalog_signature
-from .event_scope import service_users
+from .event_scope import dataset_end, service_users
 
 MAX_CARD = 3
 WINDOW_DAYS = {"hm": 7, "amazon": 28}
@@ -42,12 +42,11 @@ def _log_badges_for_source(db: Session, source: str) -> dict[int, list[dict]]:
     days = WINDOW_DAYS.get(source, 28)
     base = service_users(select(Event.item_id, func.count()).join(Item, Item.id == Event.item_id)
                          .where(Event.type == "purchase", Item.source == source, Event.is_setup == False))   # noqa: E712
-    latest = db.scalar(service_users(select(func.max(Event.created_at)).join(Item, Item.id == Event.item_id)
-                                     .where(Event.type == "purchase", Item.source == source, Event.is_setup == False)))  # noqa: E712
+    latest = dataset_end(db, source)                               # 인기 창 · 랭커와 같은 기준 시각 (적재 이력의 마지막 구매)
     if latest is None:
         return {}
     w0, w1 = latest - timedelta(days=days), latest - timedelta(days=2 * days)
-    recent = dict(db.execute(base.where(Event.created_at > w0).group_by(Event.item_id)).all())
+    recent = dict(db.execute(base.where(Event.created_at > w0, Event.created_at <= latest).group_by(Event.item_id)).all())
     if not recent:
         return {}
     prev = dict(db.execute(base.where(Event.created_at > w1, Event.created_at <= w0).group_by(Event.item_id)).all())
