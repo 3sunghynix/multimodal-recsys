@@ -73,6 +73,13 @@ def get_index(db: Session) -> CatalogIndex:
     return _cache["index"]
 
 
+def invalidate() -> None:
+    """D2: 캐시 키를 지워 다음 get_index() 호출 때 다시 읽게 한다. 중간 상품 임베딩만 바뀐
+    경우 (max id 행이 그대로라 catalog_signature 가 못 잡는 경우) 를 위해 관리자가 명시적으로 부른다."""
+    _cache["key"] = None
+    _cache["index"] = None
+
+
 def _build(db: Session, has_text) -> CatalogIndex:
     rows = db.execute(select(Item.id, Item.source, Item.source_item_id, Item.brand_id, Item.category,
                              Item.text_embedding, Item.image_embedding)

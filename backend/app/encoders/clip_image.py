@@ -38,6 +38,7 @@ class ClipImageEncoder:
 
         self.pca_mean: np.ndarray | None = None
         self.pca_components: np.ndarray | None = None
+        self._pca_path = pca_path                             # D2: 재로드 때 같은 경로 기본 사용
         if pca_path:
             p = Path(pca_path)
             if p.exists():
@@ -99,6 +100,27 @@ class ClipImageEncoder:
             )
         q = (v - self.pca_mean) @ self.pca_components.T   # (dim,) @ (dim, pca_dim).T
         return _l2(q.astype(np.float32))
+
+    def reload_pca(self, pca_path: str | None = None) -> dict:
+        """D2: PCA 파일을 다시 읽어 pca_mean · pca_components 를 바꾼다. CLIP 모델은 그대로 — 수 ms.
+        pca_path 가 None 이면 생성 때 받은 경로 사용. 실패하면 기존 값 유지 (화면에 503 을 띄우지 않기 위함).
+        돌려주는 dict 는 관리자용 — status · path · dim · mtime 또는 실패 사유."""
+        path = pca_path or self._pca_path
+        if not path:
+            return {"status": "no_pca_path", "pca_ready": self.pca_ready}
+        p = Path(path)
+        if not p.exists():
+            return {"status": "missing", "path": str(p), "pca_ready": self.pca_ready}
+        try:
+            npz = np.load(p)
+            self.pca_mean = npz["mean"].astype(np.float32)
+            self.pca_components = npz["components"].astype(np.float32)
+        except Exception as error:                            # noqa: BLE001 — 로드 실패가 서비스를 끊지 않게
+            return {"status": "error", "path": str(p), "error": f"{type(error).__name__}: {error}",
+                    "pca_ready": self.pca_ready}
+        self._pca_path = str(p)
+        return {"status": "ok", "path": str(p), "dim": int(self.pca_components.shape[0]),
+                "mtime": p.stat().st_mtime}
 
 
 def _l2(x: np.ndarray) -> np.ndarray:
