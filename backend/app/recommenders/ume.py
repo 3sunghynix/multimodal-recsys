@@ -256,18 +256,21 @@ class UME(Recommender):
         self.ranker_sources = []
         sess_all = _rows_of(ix, np.asarray(session_click_ids(db, user_id, session_id=self.session_id) if w > 0 else [], np.int64))
         self.session_clicks_used = len(sess_all)
+        # C6: 1~2점 준 상품은 명시적 '싫어함' 신호 → 고객 벡터 입력(이력)과 **추천 후보 모두에서** 제외
+        # (화면 안내 "1~2점은 다음 추천에서 뺍니다", PR #97 리뷰). 데이터셋 불문, 쿼리는 요청당 1회.
+        # 인기 집계 · 재학습 · A/B 에는 영향 없음 — 평점은 개인화만 바꾼다.
+        low_rated_ids = set(db.scalars(select(Event.item_id).where(
+            Event.user_id == user_id, Event.type == "rating",
+            Event.rating <= 2, Event.item_id.is_not(None))).all())
         scores, personal, groups, ids, cats, brands, variants = [], [], [], [], [], [], []
         for source, art in dirs.items():
             if tower_problem(art, dim):                             # 가중치가 없거나 불완전 → 이 데이터셋은 인기로 대체
                 continue
-            # C6: 1~2점 준 상품은 명시적 '싫어함' 신호 → 고객 벡터 입력에서 제외 (평점 없으면 기본 포함).
-            # 인기 집계에는 그대로 — 평점은 개인화만 바꾼다.
-            low_rated = select(Event.item_id).where(Event.user_id == user_id, Event.type == "rating",
-                                                     Event.rating <= 2, Event.item_id.is_not(None))
-            recent = db.scalars(select(Event.item_id).join(Item, Item.id == Event.item_id)   # 데이터셋별 최근 max_hist개
-                                .where(Event.user_id == user_id, Event.type.in_(HISTORY_TYPES), Item.source == source,
-                                       Event.item_id.notin_(low_rated))
-                                .order_by(Event.created_at.desc(), Event.id.desc()).limit(max_hist)).all()
+            recent_q = select(Event.item_id).join(Item, Item.id == Event.item_id).where(
+                Event.user_id == user_id, Event.type.in_(HISTORY_TYPES), Item.source == source)
+            if low_rated_ids:
+                recent_q = recent_q.where(Event.item_id.notin_(low_rated_ids))
+            recent = db.scalars(recent_q.order_by(Event.created_at.desc(), Event.id.desc()).limit(max_hist)).all()
             hist = _rows_of(ix, np.asarray(recent, np.int64))       # 임베딩 없는 상품은 빠짐
             sess = sess_all[ix.sources[sess_all] == source]
             if len(hist) == 0 and len(sess) == 0:
@@ -298,11 +301,15 @@ class UME(Recommender):
                     s = s + float(beta) * (ix.brands[sel] == top)
             pers = personal[-1]
             sel0, kept = sel, None                                  # 제외 전 데이터셋 전체 (랭커 특성은 이 순번으로)
-            if (p["exclude_purchased"] or {}).get(source):          # 이미 산 상품은 후보에서 뺀다 (점수 계산 뒤라 표준화 · 캐시는 그대로)
-                bought = db.scalars(select(Event.item_id).join(Item, Item.id == Event.item_id).distinct()
-                                    .where(Event.user_id == user_id, Event.type == "purchase", Item.source == source)).all()
-                keep = ~np.isin(ix.ids[sel], np.asarray(bought, np.int64))
-                if not keep.any():                                  # 데이터셋 상품을 다 산 경우 (테스트용 작은 카탈로그)
+            # 산 상품 (exclude_purchased, C3) 과 저평점 상품 (1~2점, C6) 둘 다 후보에서 뺀다 — 같은 keep 마스크로.
+            drop_ids: set[int] = set(low_rated_ids)                 # 저평점은 데이터셋 불문 항상 뺌
+            if (p["exclude_purchased"] or {}).get(source):
+                drop_ids |= set(db.scalars(select(Event.item_id).join(Item, Item.id == Event.item_id).distinct()
+                                           .where(Event.user_id == user_id, Event.type == "purchase",
+                                                  Item.source == source)).all())
+            if drop_ids:
+                keep = ~np.isin(ix.ids[sel], np.fromiter(drop_ids, dtype=np.int64, count=len(drop_ids)))
+                if not keep.any():                                  # 데이터셋 상품을 다 산/뺀 경우 (테스트용 작은 카탈로그)
                     personal.pop()
                     t_rank += time.perf_counter() - t
                     continue
@@ -325,7 +332,11 @@ class UME(Recommender):
         if not scores:
             self.fallback_reason = "popular"                        # 응답 reason: 개인화가 아니라 인기
             self.score_basis = "event_weight_sum"
-            return _popular_scored(db, k)                           # 신규 고객 · 모델 없는 데이터셋
+            # C6: 인기 대체 경로도 저평점 상품은 뺀다. 더 뽑고 필터 후 k 로 자름 — 저평점이 많으면 k 미달 가능 (허용).
+            pop = _popular_scored(db, k + len(low_rated_ids) if low_rated_ids else k)
+            if low_rated_ids:
+                pop = [(iid, sc) for iid, sc in pop if iid not in low_rated_ids][:k]
+            return pop
         t = time.perf_counter()
         s, g, all_ids = np.concatenate(scores), np.concatenate(groups), np.concatenate(ids)
         self.score_basis = "ranker_probability" if self.ranker_sources else "ume_zscore"
