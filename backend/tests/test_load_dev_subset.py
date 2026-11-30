@@ -64,6 +64,9 @@ def test_load_v2_and_recommend(tmp_path, session):
         assert db.scalar(select(func.count()).select_from(Event)) == 5
         hm_user = db.scalars(select(User).where(User.source == "hm")).one()
         assert [e.item_id for e in db.scalars(select(Event).where(Event.user_id == hm_user.id))] == [hm_item.id]
+        from app.models import LoadMark                # 적재 표시: 마지막 이벤트 id까지가 적재 이력 (#93 리뷰)
+        mark = db.scalars(select(LoadMark)).one()
+        assert mark.max_event_id == db.scalar(select(func.max(Event.id))) and mark.sources == "amazon,hm"
         with pytest.raises(SystemExit):               # 두 번 넣으면 막는다
             load(db, data)
 

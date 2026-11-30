@@ -29,6 +29,7 @@ from recsys.retrain import _tower_from_npz, load_events, split_holdout  # noqa: 
 from sqlalchemy import select  # noqa: E402
 
 from app.models import Event, User  # noqa: E402
+from app.services.event_scope import loaded_max_event_id  # noqa: E402
 from recsys.ume import DEFAULT, build_sequences, tower_vectors  # noqa: E402
 
 K, MAXU, HOLD, CHUNK, SEED = 12, 5000, 0.1, 500, 42
@@ -70,9 +71,13 @@ def service_purchases(db, ids: np.ndarray) -> pd.DataFrame:
     학습형 랭커 재학습(recsys.ranker_train)도 이 함수를 쓰므로 랭커는 적재 데이터로만 다시 학습한다 (화면 구매는 UME 타워 재학습에만). item_id는 ids 안의 순번으로 바꾼다. C2 · C3 · C4 평가가 함께 쓴다."""
     ev = load_events(db, 2**31 - 1)
     sim = np.array(db.scalars(select(User.id).where(User.source == "sim")).all(), np.int64)
-    live = np.array(db.scalars(select(Event.id).where(Event.type == "purchase", Event.session_id.is_not(None))).all(), np.int64)
-    ev = ev[(ev.type == "purchase") & ~ev.is_setup & ev.item_id.isin(ids) & ~ev.user_id.isin(sim)
-            & ~ev.event_id.isin(live)].copy()   # 실시간(session_id 있는) 구매 제외 — 2026 시각이 '마지막 7일' 평가 구간을 차지하지 않게
+    ev = ev[(ev.type == "purchase") & ~ev.is_setup & ev.item_id.isin(ids) & ~ev.user_id.isin(sim)].copy()
+    mark = loaded_max_event_id(db)          # 적재 이력만 — 실시간 구매(2026 시각)가 '마지막 7일' 평가 구간을 차지하지 않게
+    if mark is not None:
+        ev = ev[ev.event_id <= mark].copy()
+    else:
+        live = np.array(db.scalars(select(Event.id).where(Event.type == "purchase", Event.session_id.is_not(None))).all(), np.int64)
+        ev = ev[~ev.event_id.isin(live)].copy()
     ev["item_id"] = np.searchsorted(ids, ev.item_id.values)
     return ev
 

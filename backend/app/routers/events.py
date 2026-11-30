@@ -68,6 +68,9 @@ def _apply_request_lookup(incoming: dict, rr: RecommendRequest) -> None:
             raise HTTPException(422, f"item_id={incoming['item_id']} 가 request 의 추천 목록에 없음")
         incoming["position"] = item_ids.index(incoming["item_id"]) + 1
 
+    if not incoming.get("session_id") and rr.session_id:     # 세션 생략 → 추천 요청의 세션 (적재 이력과 구분, #93 리뷰)
+        incoming["session_id"] = rr.session_id
+
     for field in ("model_version_id", "experiment_id", "variant"):
         server_value = getattr(rr, field)
         client_value = incoming.get(field)
