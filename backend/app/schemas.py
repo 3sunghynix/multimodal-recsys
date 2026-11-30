@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-EventType = Literal["view", "click", "add_to_cart", "purchase", "search"]
+EventType = Literal["view", "click", "add_to_cart", "purchase", "search", "rating"]
 SearchType = Literal["text", "image", "hybrid"]
 
 
@@ -87,6 +87,8 @@ class EventIn(BaseModel):
     # position 이 주어지면 그 자리 상품(item_ids[position-1])이 item_id 와 같아야 함 (422 if 아님).
     # 없고 item_id 만 있으면 서버가 item_ids 에서 찾아 자동 채움.
     position: int | None = Field(None, ge=1)
+    # 평점 (C6, type="rating" 전용 — 다른 타입은 None). 1~5 점. 1~2점 상품은 UME 고객 벡터에서 제외.
+    rating: int | None = Field(None, ge=1, le=5)
 
 
 class EventOut(EventIn):

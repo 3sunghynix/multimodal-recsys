@@ -606,3 +606,55 @@ def test_rerank_fills_by_ranker_order_when_ranker_on(env, monkeypatch):
         fill = seen["fill"]
         by_fill = [int(hm_ids[i]) for i in np.argsort(-fill, kind="stable")]           # 빈 자리 채우는 순서 = 랭커 순서
         assert by_fill[:10] == order and len(ix_ids)
+
+
+# ─── C6: 평점 1~2점 상품은 UME 고객 벡터 입력에서 제외 ─────────────────────
+
+def test_low_rating_items_excluded_from_user_history(env):
+    """type='rating' + rating ≤ 2 로 평가한 상품은 다음 추천의 고객 벡터 입력에서 빠진다.
+    1~2점 평가 전/후 추천이 달라지고, 또 '이력에서 j=0 을 뺀 상태' 로 수동 계산한 점수와 일치."""
+    Session, ids, params, tmp = env
+    uid = ids["users"][0]                                              # amazon 구매 이력 (j=0,3,6,4)
+    with Session() as s:
+        base = recommenders.get("ume", params).recommend(s, uid, 30)
+        s.add(Event(user_id=uid, item_id=ids["amazon"][0], type="rating", rating=2, created_at=T0 + timedelta(hours=1)))
+        s.commit()
+        after = recommenders.get("ume", params).recommend(s, uid, 30)
+        items = {it.id: it for it in s.query(Item).all()}
+    assert base != after                                               # 1~2점 평가로 추천 순서가 바뀜
+    # 수동: j=0 뺀 이력 [j=3,6,4] (최근 순) 로 재계산 → after 상위 5개와 일치해야 함
+    hist = [ids["amazon"][j] for j in (6, 4, 3)]                       # Event.created_at.desc()
+    score = 0
+    for m, col in (("text", "text_embedding"), ("image", "image_embedding")):
+        w = dict(np.load(tmp / "art" / "amazon" / m / "weights.npz"))
+        u = mlp(w, "user", np.mean([getattr(items[i], col) for i in hist], axis=0))
+        V = mlp(w, "item", np.array([getattr(items[i], col) for i in ids["amazon"]], np.float32))
+        score = score + _z(V @ u)
+    assert after[:5] == [ids["amazon"][i] for i in np.argsort(-score, kind="stable")[:5]]
+
+
+def test_high_rating_or_no_rating_keeps_items_in_history(env):
+    """평점 3 이상이거나 평점 없음은 UME 이력 그대로 — 기존 동작 보존."""
+    Session, ids, params, _ = env
+    uid = ids["users"][0]
+    with Session() as s:
+        base = recommenders.get("ume", params).recommend(s, uid, 30)
+        # 이력 4개 전부 ≥3 점으로 평가 → UME 는 전부 포함 → 결과 동일
+        for j in (0, 3, 6, 4):
+            s.add(Event(user_id=uid, item_id=ids["amazon"][j], type="rating", rating=5, created_at=T0 + timedelta(hours=1)))
+        s.commit()
+        same = recommenders.get("ume", params).recommend(s, uid, 30)
+    assert same == base                                                # 5점 평가해도 결과 그대로
+
+
+def test_low_rating_from_other_user_does_not_affect_me(env):
+    """다른 고객의 저평점은 내 추천에 영향 없음 — 평점 필터는 (user, item) 쌍 기준."""
+    Session, ids, params, _ = env
+    me, other = ids["users"][0], ids["users"][2]
+    with Session() as s:
+        base = recommenders.get("ume", params).recommend(s, me, 30)
+        # 다른 고객이 내 이력 상품 j=0 에 1점을 줘도, 내 추천은 그대로여야 함
+        s.add(Event(user_id=other, item_id=ids["amazon"][0], type="rating", rating=1, created_at=T0 + timedelta(hours=1)))
+        s.commit()
+        same = recommenders.get("ume", params).recommend(s, me, 30)
+    assert same == base

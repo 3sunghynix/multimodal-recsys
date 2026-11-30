@@ -260,8 +260,13 @@ class UME(Recommender):
         for source, art in dirs.items():
             if tower_problem(art, dim):                             # 가중치가 없거나 불완전 → 이 데이터셋은 인기로 대체
                 continue
+            # C6: 1~2점 준 상품은 명시적 '싫어함' 신호 → 고객 벡터 입력에서 제외 (평점 없으면 기본 포함).
+            # 인기 집계에는 그대로 — 평점은 개인화만 바꾼다.
+            low_rated = select(Event.item_id).where(Event.user_id == user_id, Event.type == "rating",
+                                                     Event.rating <= 2, Event.item_id.is_not(None))
             recent = db.scalars(select(Event.item_id).join(Item, Item.id == Event.item_id)   # 데이터셋별 최근 max_hist개
-                                .where(Event.user_id == user_id, Event.type.in_(HISTORY_TYPES), Item.source == source)
+                                .where(Event.user_id == user_id, Event.type.in_(HISTORY_TYPES), Item.source == source,
+                                       Event.item_id.notin_(low_rated))
                                 .order_by(Event.created_at.desc(), Event.id.desc()).limit(max_hist)).all()
             hist = _rows_of(ix, np.asarray(recent, np.int64))       # 임베딩 없는 상품은 빠짐
             sess = sess_all[ix.sources[sess_all] == source]

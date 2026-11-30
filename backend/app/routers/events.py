@@ -30,7 +30,7 @@ router = APIRouter(prefix="/events", tags=["events"])
 # 재전송 멱등 비교에 쓰는 필드. event_id · 서버 생성 필드(id, created_at)는 제외.
 _IDEMPOTENT_FIELDS = ("user_id", "item_id", "type", "query",
                       "model_version_id", "experiment_id", "variant", "is_setup",
-                      "session_id", "request_id", "position")
+                      "session_id", "request_id", "position", "rating")
 
 
 def _idempotent_or_409(existing: Event, incoming: dict) -> Event:
@@ -96,6 +96,11 @@ def _validate_user_item(db: Session, incoming: dict) -> None:
         raise HTTPException(404, f"고객 없음: {incoming['user_id']}")
     if incoming["type"] != "search" and (incoming.get("item_id") is None or db.get(Item, incoming["item_id"]) is None):
         raise HTTPException(422, "search 외 이벤트는 존재하는 item_id가 필요합니다")
+    # C6: rating 은 type="rating" 전용. 그 외 타입이 rating 값을 보내면 422 — 의도적 분리 (구매 후 별도 평점 이벤트).
+    if incoming["type"] == "rating" and incoming.get("rating") is None:
+        raise HTTPException(422, "type='rating' 이벤트는 rating (1~5) 이 필요합니다")
+    if incoming["type"] != "rating" and incoming.get("rating") is not None:
+        raise HTTPException(422, "rating 은 type='rating' 이벤트에만 지정합니다")
 
 
 def _build_event(incoming: dict) -> Event:
