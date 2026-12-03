@@ -464,7 +464,8 @@
       if (p.price?.min_krw) bits.push(`가격 ${p.price.min_krw.toLocaleString()}원 이상`);
       if ((p.labels?.colors || []).length) bits.push(`색 ${p.labels.colors.join(' · ')}`);
       if ((p.labels?.categories || []).length) bits.push(`종류 ${p.labels.categories.join(' · ')}`);
-      translationNote.append(textElement('div', '', `자동 필터: ${bits.join(' · ')}`));
+      const prefix = p.relaxed ? '자동 필터(결과 적어 완화)' : '자동 필터';
+      translationNote.append(textElement('div', p.relaxed ? 'warning' : '', `${prefix}: ${bits.join(' · ')}`));
     }
     translationNote.hidden = !translationNote.childElementCount;
   }

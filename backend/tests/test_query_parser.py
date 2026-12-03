@@ -4,7 +4,9 @@
 """
 import pytest
 
-from app.services.query_parser import has_filters, parse
+from app.services.query_parser import (
+    get_category_terms, has_filters, item_matches_filters, parse, term_matches,
+)
 
 
 def test_empty_or_none_returns_empty_result():
@@ -42,6 +44,13 @@ def test_price_lower_bound(q, expected_krw):
 
 def test_price_range_both_bounds():
     r = parse("5만원 이상 10만원 이하")
+    assert r["price"]["min_krw"] == 50000 and r["price"]["max_krw"] == 100000
+
+
+@pytest.mark.parametrize("q", ["5~10만원", "5만~10만원", "5만원~10만원", "5-10만원"])
+def test_price_range_shorthand(q):
+    """리뷰 반영: 'A~B만원' 패턴 (예: '5~10만원 운동화')."""
+    r = parse(q)
     assert r["price"]["min_krw"] == 50000 and r["price"]["max_krw"] == 100000
 
 
@@ -98,6 +107,33 @@ def test_category_longest_match_first():
     assert r["categories"] == ["jeans"]
 
 
+# ── 1글자 키 오탐 방지 (리뷰 피드백 1) ─────────────────────────────────
+# "진·탑·티·힐" 등 1글자 키는 **단어 경계** (양쪽 비한글) 에서만 매칭.
+
+@pytest.mark.parametrize("q", [
+    "진주 귀걸이",        # 진 ⊂ 진주 — 합성어, jeans 아님
+    "사진 찍기 좋은 원피스",   # 진 ⊂ 사진
+    "진한 파랑 셔츠",      # 진 ⊂ 진한
+])
+def test_single_char_key_not_matched_inside_compound(q):
+    r = parse(q)
+    assert "jeans" not in r["categories"], f"잘못 매칭됨: {q} → {r}"
+
+
+def test_single_char_key_still_matched_at_boundary():
+    """1글자 키라도 공백/문자열 끝으로 둘러싸이면 정상 매칭 (후속 호환)."""
+    r = parse("진 티셔츠")
+    # "진" (jeans) 와 "티" (t-shirt) 모두 경계라 잡힘
+    assert "jeans" in r["categories"]
+    assert "t-shirt" in r["categories"]
+
+
+def test_price_doesnt_shadow_boundary():
+    """'사진 찍기 좋은 원피스' → 원피스 (dress) 만, jeans 아님."""
+    r = parse("사진 찍기 좋은 원피스")
+    assert r["categories"] == ["dress"]
+
+
 # ── 종합 ───────────────────────────────────────────────────────────────
 
 def test_full_query_price_color_category():
@@ -114,3 +150,62 @@ def test_free_text_without_filters_returns_empty():
     r = parse("뭐 재밌는 거 없나")
     assert r["colors"] == [] and r["categories"] == [] and r["price"] == {}
     assert not has_filters(r)
+
+
+# ── 카테고리 동의어 (리뷰 피드백 2) ────────────────────────────────────
+
+def test_category_synonyms_expand_knit_sweater():
+    """'니트' → ['knit sweater', 'knit', 'sweater', 'jumper', 'pullover']"""
+    terms = get_category_terms("knit sweater")
+    assert "jumper" in terms and "pullover" in terms and "knit" in terms
+
+
+def test_category_synonyms_default_to_single_term():
+    """동의어 등록 안 된 카테고리는 그 값 그대로 하나."""
+    assert get_category_terms("dress") == ["dress"]
+
+
+# ── 단어 경계 재검증 (리뷰 피드백 2) ───────────────────────────────────
+
+@pytest.mark.parametrize("text, term, expected", [
+    ("red dress", "red", True),
+    ("shredded denim", "red", False),            # 'red' ⊂ 'shredded' — False
+    ("Fred's shirt", "red", False),              # 'red' ⊂ 'Fred'
+    ("sports bra", "bra", True),
+    ("bracelet", "bra", False),                  # 'bra' ⊂ 'bracelet'
+    ("fancy brand", "bra", False),               # 'bra' ⊂ 'brand'
+    ("business suit", "suit", True),
+    ("swimsuit set", "suit", False),             # 'suit' ⊂ 'swimsuit'
+    ("white t-shirt", "t-shirt", True),
+    ("sweatshirt", "t-shirt", False),            # 't-shirt' 하이픈 포함 단어 경계
+    ("slip-on sneakers", "slip-on", True),
+    (None, "anything", False),
+    ("", "anything", False),
+])
+def test_term_matches_word_boundary(text, term, expected):
+    """리뷰 반영: ILIKE '%red%' 가 'shredded' 를 잡는 문제 → `\\b단어\\b` 로 재검증."""
+    assert term_matches(text, term) is expected
+
+
+def test_item_matches_filters_color_requires_word_boundary():
+    """상품 제목 'Fred's dress' 는 색 'red' 가 **없는 것** 으로 판정."""
+    parsed = parse("빨간 원피스")
+    assert not item_matches_filters(parsed, "Fred's dress", None, None)
+
+
+def test_item_matches_filters_color_in_description():
+    """색이 title 에 없고 description 에만 있어도 통과 (H&M 데이터 패턴)."""
+    parsed = parse("검정 원피스")
+    assert item_matches_filters(parsed, "Classic A-line dress", "Elegant black dress for evening", None)
+
+
+def test_item_matches_filters_category_via_synonym():
+    """'니트' 쿼리 → 상품 제목이 'jumper' 이어도 매칭 (동의어)."""
+    parsed = parse("검정 니트")
+    assert item_matches_filters(parsed, "black jumper", None, None)
+
+
+def test_item_matches_filters_rejects_mismatch():
+    parsed = parse("빨간 니트")
+    assert not item_matches_filters(parsed, "blue sweater", None, None)             # 색 불일치
+    assert not item_matches_filters(parsed, "red jeans", None, None)                # 카테고리 불일치

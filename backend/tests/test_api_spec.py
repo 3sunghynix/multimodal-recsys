@@ -180,11 +180,16 @@ def test_total_ms_includes_session_context_lookup(client, monkeypatch):
 # ─── 보너스 1: Query Understanding 통합 ────────────────────────────────────
 
 def test_search_extracts_color_and_filters_candidates(client):
-    """'검정 드레스' → 색 'black' + 카테고리 'dress' 자동 추출 → title 에 둘 다 있는 상품만."""
-    body = client.post("/search", data={"q": "검정 드레스"}).json()
+    """'검정 드레스' → 색 'black' + 카테고리 'dress' 자동 추출 → 매칭 상품만 (k 작게 두어 fallback 안 걸리게)."""
+    body = client.post("/search", data={"q": "검정 드레스", "k": 1}).json()
     p = body["parsed_query"]
     assert p and p["colors"] == ["black"] and p["categories"] == ["dress"]
-    assert all("black" in h["title"].lower() and "dress" in h["title"].lower() for h in body["items"])
+    # 상품 제목은 "{Brand} {color} {Category}" (scripts/seed_sample.py). 소문자 비교.
+    # Seed 가 작아도 k=1 이면 strictly 매칭된 top 1 만 — fallback 발동 안 함.
+    assert body["items"], "검정 드레스 매칭 상품이 seed 에 없음"
+    for h in body["items"]:
+        combined = (h["title"] + " " + (h.get("description") or "")).lower()
+        assert "black" in combined and "dress" in combined
 
 
 def test_search_extracts_price_bound(client):
@@ -201,9 +206,12 @@ def test_search_without_filters_omits_parsed_query(client):
     assert body["parsed_query"] is None
 
 
-def test_search_with_no_matching_items_returns_empty_with_parsed(client):
-    """필터 적용 결과 0건이어도 parsed_query 는 돌아와서 화면에 안내 가능."""
-    body = client.post("/search", data={"q": "10만원 이하 자주색 운동화"}).json()  # 자주색 없는 색
-    # 자주색은 사전에 없으므로 색 추출 0, 가격 추출만 있음. 또는 sneakers 가 없을 수도.
-    # 핵심: parsed_query 가 있고 items 가 0 일 수 있음
-    assert body["parsed_query"] is not None or body["total_count"] == 0  # 어느 쪽이든 OK
+def test_search_relaxes_when_filter_too_strict(client):
+    """리뷰 반영: 색/카테고리 필터 결과가 k 미만이면 **완화** (가격 유지). parsed_query.relaxed=True 로 안내."""
+    # seed 는 30 상품 / 5 카테고리 — "검정 드레스" strict 매칭은 1~2 개. k=20 으로 요청하면 fallback.
+    body = client.post("/search", data={"q": "검정 드레스", "k": 20}).json()
+    p = body["parsed_query"]
+    assert p is not None
+    # 완화돼도 parsed 는 남음 (프론트가 "자동 필터는 적용했지만 결과가 적어 완화함" 안내 가능)
+    assert p.get("relaxed") is True
+    assert body["total_count"] > 0                       # 완화 덕에 결과가 비지 않음

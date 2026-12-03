@@ -28,7 +28,9 @@ from ..schemas import ItemOut, SearchHit, SearchOut, SearchResultOut
 from ..services import search_core
 from ..services.badges import badges_for
 from ..services.catalog_index import get_index
-from ..services.query_parser import has_filters, parse as parse_query
+from ..services.query_parser import (
+    get_category_terms, has_filters, item_matches_filters, parse as parse_query,
+)
 from ..services.translate_ko import HANGUL, translate_ko
 
 router = APIRouter(prefix="/search", tags=["search"])
@@ -69,6 +71,7 @@ async def search(
     min_rel: float = Form(0.7, ge=0, le=1, description="per_source_rank: 최고 상품이 이 비율(질의 최고 코사인 대비) 미만인 데이터셋은 후순위 (0이면 끔)"),
     source: str | None = Form(None, description="데이터셋 한정 (amazon · hm)"),
     brand_id: int | None = Form(None),
+    disable_parse: bool = Form(False, description="보너스 1 Query Understanding 필터를 끔 (A/B 평가용)"),
     db: Session = Depends(get_db),
 ):
     t_start = time.perf_counter()
@@ -107,7 +110,7 @@ async def search(
 
     # 보너스 1 — Query Understanding: 질의에서 가격 · 색상 · 카테고리 자동 추출 → SQL ILIKE 로 사전 필터.
     # 원본 질의는 수정하지 않음 (translate_ko 가 이미 색/카테고리까지 번역해 임베딩이 잘 맞음) — 필터만 추가.
-    parsed = parse_query(q) if q else None
+    parsed = parse_query(q) if q and not disable_parse else None
     # 점수 계산 (메모리 색인, 필터 적용 후 그 안에서 결합)
     ix = get_index(db)
     keep = np.ones(len(ix), bool)
@@ -116,22 +119,45 @@ async def search(
     if brand_id is not None:
         keep &= ix.brands == brand_id
     if parsed and has_filters(parsed):
-        from sqlalchemy import or_
-        sql_filters = []
+        # 1) 가격은 숫자 비교라 그대로 SQL. 2) 색/카테고리는 ILIKE substring 으로 **coarse** 사전 추림
+        #    (ILIKE '%red%' 는 'shredded'·'Fred' 도 걸리지만, 바로 아래에서 Python `\b` 정규식으로 재검증).
+        price_filters = []
         if "max_usd" in parsed["price"]:
-            sql_filters.append(Item.price <= parsed["price"]["max_usd"])
+            price_filters.append(Item.price <= parsed["price"]["max_usd"])
         if "min_usd" in parsed["price"]:
-            sql_filters.append(Item.price >= parsed["price"]["min_usd"])
-        if parsed["colors"]:                                    # 색: 타이틀에 영어 색 단어가 있는 상품
-            sql_filters.append(or_(*[Item.title.ilike(f"%{c}%") for c in parsed["colors"]]))
-        if parsed["categories"]:                                # 카테고리: 타이틀 또는 category 열
+            price_filters.append(Item.price >= parsed["price"]["min_usd"])
+        text_filters = []
+        if parsed["colors"]:                                    # 색: title 또는 description (H&M 은 제목에 색 없는 경우 많음)
+            text_filters.append(or_(*(
+                [Item.title.ilike(f"%{c}%") for c in parsed["colors"]]
+                + [Item.description.ilike(f"%{c}%") for c in parsed["colors"]]
+            )))
+        if parsed["categories"]:                                # 카테고리: 동의어 OR — "knit sweater" → knit/sweater/jumper/pullover
             opts = []
-            for c in parsed["categories"]:
-                opts.append(Item.title.ilike(f"%{c}%"))
-                opts.append(Item.category.ilike(f"%{c}%"))
-            sql_filters.append(or_(*opts))
-        allowed = set(db.scalars(select(Item.id).where(*sql_filters)).all())
-        keep &= np.isin(ix.ids, np.fromiter(allowed, dtype=np.int64, count=len(allowed)))
+            for cat_en in parsed["categories"]:
+                for term in get_category_terms(cat_en):
+                    opts.append(Item.title.ilike(f"%{term}%"))
+                    opts.append(Item.category.ilike(f"%{term}%"))
+                    opts.append(Item.description.ilike(f"%{term}%"))
+            text_filters.append(or_(*opts))
+        # Python 측 단어 경계 재검증 — ILIKE pre-filter → 실제 `\b단어\b` 정합성 체크 (red vs shredded 등)
+        rows = db.execute(
+            select(Item.id, Item.title, Item.description, Item.category)
+            .where(*price_filters, *text_filters)
+        ).all()
+        allowed = {iid for iid, title, desc, cat in rows if item_matches_filters(parsed, title, desc, cat)}
+        # Graceful fallback: 색/카테고리 때문에 결과가 k 보다 적어지면 완화 (가격만 유지) — 안내는 parsed_query.relaxed 로.
+        relaxed = False
+        if len(allowed) < k and (parsed["colors"] or parsed["categories"]):
+            if price_filters:
+                allowed = set(db.scalars(select(Item.id).where(*price_filters)).all())
+            else:
+                allowed = None                                   # 가격도 없으면 완전히 풀어 전체 검색
+            relaxed = True
+        if relaxed:
+            parsed["relaxed"] = True
+        if allowed is not None:
+            keep &= np.isin(ix.ids, np.fromiter(allowed, dtype=np.int64, count=len(allowed)))
     hits = []
     if keep.any():
         # 필터가 없으면 색인 행렬을 그대로 쓴다 (복사하면 상품 10만 × 256 × 3개 ≈ 330MB, 약 20ms)
