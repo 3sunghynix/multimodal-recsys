@@ -28,6 +28,7 @@ from ..schemas import ItemOut, SearchHit, SearchOut, SearchResultOut
 from ..services import search_core
 from ..services.badges import badges_for
 from ..services.catalog_index import get_index
+from ..services.query_parser import has_filters, parse as parse_query
 from ..services.translate_ko import HANGUL, translate_ko
 
 router = APIRouter(prefix="/search", tags=["search"])
@@ -104,6 +105,9 @@ async def search(
     if not weights:
         raise HTTPException(422, "가중치가 모두 0입니다 (text_weight 확인)")
 
+    # 보너스 1 — Query Understanding: 질의에서 가격 · 색상 · 카테고리 자동 추출 → SQL ILIKE 로 사전 필터.
+    # 원본 질의는 수정하지 않음 (translate_ko 가 이미 색/카테고리까지 번역해 임베딩이 잘 맞음) — 필터만 추가.
+    parsed = parse_query(q) if q else None
     # 점수 계산 (메모리 색인, 필터 적용 후 그 안에서 결합)
     ix = get_index(db)
     keep = np.ones(len(ix), bool)
@@ -111,6 +115,23 @@ async def search(
         keep &= ix.sources == source
     if brand_id is not None:
         keep &= ix.brands == brand_id
+    if parsed and has_filters(parsed):
+        from sqlalchemy import or_
+        sql_filters = []
+        if "max_usd" in parsed["price"]:
+            sql_filters.append(Item.price <= parsed["price"]["max_usd"])
+        if "min_usd" in parsed["price"]:
+            sql_filters.append(Item.price >= parsed["price"]["min_usd"])
+        if parsed["colors"]:                                    # 색: 타이틀에 영어 색 단어가 있는 상품
+            sql_filters.append(or_(*[Item.title.ilike(f"%{c}%") for c in parsed["colors"]]))
+        if parsed["categories"]:                                # 카테고리: 타이틀 또는 category 열
+            opts = []
+            for c in parsed["categories"]:
+                opts.append(Item.title.ilike(f"%{c}%"))
+                opts.append(Item.category.ilike(f"%{c}%"))
+            sql_filters.append(or_(*opts))
+        allowed = set(db.scalars(select(Item.id).where(*sql_filters)).all())
+        keep &= np.isin(ix.ids, np.fromiter(allowed, dtype=np.int64, count=len(allowed)))
     hits = []
     if keep.any():
         # 필터가 없으면 색인 행렬을 그대로 쓴다 (복사하면 상품 10만 × 256 × 3개 ≈ 330MB, 약 20ms)
@@ -141,6 +162,7 @@ async def search(
     return SearchOut(
         search_type=search_type, results=results, latency_ms=latency_ms, total_count=len(results),
         query=q, query_en=query_en, untranslated=untranslated, weights=weights, merge=merge, items=hits,
+        parsed_query=parsed if parsed and has_filters(parsed) else None,
     )
 
 

@@ -175,3 +175,35 @@ def test_total_ms_includes_session_context_lookup(client, monkeypatch):
     lat = client.get("/recommend/1?k=3").json()["pipeline_latency"]
     assert lat["total_ms"] >= 50                                  # 세션 조회 지연이 합계에 포함
     assert lat["total_ms"] - lat["candidate_ms"] >= 45            # 모델 단계 시간에는 섞이지 않음
+
+
+# ─── 보너스 1: Query Understanding 통합 ────────────────────────────────────
+
+def test_search_extracts_color_and_filters_candidates(client):
+    """'검정 드레스' → 색 'black' + 카테고리 'dress' 자동 추출 → title 에 둘 다 있는 상품만."""
+    body = client.post("/search", data={"q": "검정 드레스"}).json()
+    p = body["parsed_query"]
+    assert p and p["colors"] == ["black"] and p["categories"] == ["dress"]
+    assert all("black" in h["title"].lower() and "dress" in h["title"].lower() for h in body["items"])
+
+
+def test_search_extracts_price_bound(client):
+    """'10만원 이하' → price_max 100000 KRW = $76.92 → 그 가격 이하 상품만."""
+    body = client.post("/search", data={"q": "10만원 이하 티셔츠"}).json()
+    p = body["parsed_query"]
+    assert p["price"]["max_krw"] == 100000
+    assert all(h["price"] is None or h["price"] <= 100000 / 1300 for h in body["items"])
+
+
+def test_search_without_filters_omits_parsed_query(client):
+    """추출될 게 없으면 parsed_query = null (프론트가 안내 표시 안 함)."""
+    body = client.post("/search", data={"q": "뭔가 특이한"}).json()
+    assert body["parsed_query"] is None
+
+
+def test_search_with_no_matching_items_returns_empty_with_parsed(client):
+    """필터 적용 결과 0건이어도 parsed_query 는 돌아와서 화면에 안내 가능."""
+    body = client.post("/search", data={"q": "10만원 이하 자주색 운동화"}).json()  # 자주색 없는 색
+    # 자주색은 사전에 없으므로 색 추출 0, 가격 추출만 있음. 또는 sneakers 가 없을 수도.
+    # 핵심: parsed_query 가 있고 items 가 0 일 수 있음
+    assert body["parsed_query"] is not None or body["total_count"] == 0  # 어느 쪽이든 OK

@@ -456,6 +456,16 @@
     if (Array.isArray(result.untranslated) && result.untranslated.length) {
       translationNote.append(textElement('div', 'warning', `번역 못한 단어: ${result.untranslated.join(', ')}`));
     }
+    // 보너스 1 (Query Understanding): 가격 · 색 · 종류 자동 추출 안내 — parsed_query 있을 때만.
+    const p = result.parsed_query;
+    if (p && (p.price && Object.keys(p.price).length || (p.labels?.colors || []).length || (p.labels?.categories || []).length)) {
+      const bits = [];
+      if (p.price?.max_krw) bits.push(`가격 ${p.price.max_krw.toLocaleString()}원 이하`);
+      if (p.price?.min_krw) bits.push(`가격 ${p.price.min_krw.toLocaleString()}원 이상`);
+      if ((p.labels?.colors || []).length) bits.push(`색 ${p.labels.colors.join(' · ')}`);
+      if ((p.labels?.categories || []).length) bits.push(`종류 ${p.labels.categories.join(' · ')}`);
+      translationNote.append(textElement('div', '', `자동 필터: ${bits.join(' · ')}`));
+    }
     translationNote.hidden = !translationNote.childElementCount;
   }
 
