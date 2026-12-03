@@ -10,6 +10,9 @@
    - 선택: 상품 하나 = 팔(arm) 하나. 보상 = 노출(view) 대비 클릭(click), 비 setup 이벤트로 센다.
      UCB1(기본): CTR + c·√(ln N / n). 노출 0인 상품은 무한대 → 신규 상품이 먼저 노출된다.
      ε-greedy: 확률 ε로 후보 중 무작위, 아니면 CTR 최고.
+     Thompson Sampling (보너스 과제 4): 팔마다 Beta(α=clicks+a, β=views−clicks+b) 분포에서 1회 샘플 →
+       샘플 값 큰 n개. UCB 처럼 노출 0 상품도 prior 로 평등하게 뽑히지만, 결정론이 약해 (랜덤 샘플) 수렴이
+       더 매끄럽다. Regret 비교: docs/project/MAB_탐색.md "알고리즘 비교".
    - 자리: k ≥ 10이면 2개, 아니면 1개를 positions(기본 4 · 9번째)에 넣고 원래 목록은 그만큼 뒤에서 뺀다.
      응답에서 is_exploration=True, reason="mab_exploration".
 2. 같은 소분류 연속 제한 (항상): 같은 소분류가 max_run(기본 2)개를 넘어 이어지면 뒤에서 다른 소분류
@@ -26,10 +29,12 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 
 DEFAULT = {
-    "algorithm": "ucb",        # "ucb" | "epsilon_greedy"
+    "algorithm": "ucb",        # "ucb" | "epsilon_greedy" | "thompson"
     "c": 0.3,                  # UCB 탐색 강도. 보상(CTR)이 0.1 안팎이라 UCB1 원형의 c=1은 보너스가 CTR 차이를 덮어
                                # 거의 돌아가며 고르기가 된다 (모의 실험: 2,000회 뒤 상위 5개 비중 c=1 → 19%, c=0.3 → 63%)
     "epsilon": 0.1,            # ε-greedy 무작위 비율
+    "ts_alpha": 1.0,           # Thompson Sampling Beta prior α (success). 1.0 = 균등 분포 (= 사전 지식 없음)
+    "ts_beta": 1.0,            # Thompson Sampling Beta prior β (failure). 1 이상이면 조금 더 보수적
     "slots": 2,                # k ≥ min_k_two_slots일 때 탐색 슬롯 수 (명세: 상위 N개 중 1 ~ 2개)
     "min_k_two_slots": 10,     # 이보다 작은 k에서는 1개
     "positions": [3, 8],       # 0부터 센 자리 (4 · 9번째). k를 넘으면 마지막 자리로
@@ -92,6 +97,14 @@ def choose(candidates: list[int], stats: dict[int, tuple[int, int]], n: int, cfg
             picked.append(j)
             rest.remove(j)
         return [candidates[j] for j in picked]
+    if cfg["algorithm"] == "thompson":
+        # Thompson Sampling: 팔마다 Beta(α=clicks+a, β=views−clicks+b) 분포에서 샘플 → 큰 값 n개.
+        # 노출 0인 팔은 prior Beta(a, b) 에서 뽑혀 UCB 처럼 탐색 기회를 얻지만, 샘플 기반이라 결정론 약함
+        # (같은 rng/seed 면 재현). CTR 차이가 쌓이면 자연스럽게 지수적으로 확신 수렴 (Chapelle & Li 2011).
+        a_prior, b_prior = float(cfg["ts_alpha"]), float(cfg["ts_beta"])
+        samples = [float(rng.beta(min(c, v) + a_prior, max(v - c, 0) + b_prior)) for v, c in vc]
+        order = sorted(range(len(candidates)), key=lambda r: (-samples[r], candidates[r] not in new_ids, r))
+        return [candidates[j] for j in order[:n]]
     if cfg["algorithm"] != "ucb":
         raise ValueError(f"알 수 없는 탐색 알고리즘: {cfg['algorithm']}")
     total = sum(v for v, _ in vc)

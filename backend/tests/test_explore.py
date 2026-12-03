@@ -55,7 +55,44 @@ def test_choose_epsilon_greedy_exploits_with_zero_epsilon_and_randomizes_with_on
 
 def test_choose_rejects_unknown_algorithm():
     with pytest.raises(ValueError):
-        E.choose([1], {}, 1, {**E.DEFAULT, "algorithm": "thompson"}, np.random.default_rng(0))
+        E.choose([1], {}, 1, {**E.DEFAULT, "algorithm": "unknown_bandit"}, np.random.default_rng(0))
+
+
+# ─── Thompson Sampling (보너스 과제 4) ─────────────────────────────────────
+
+def test_choose_thompson_prefers_arm_with_clear_reward_advantage():
+    """CTR 격차가 크면 (1% vs 40%) Thompson Sampling 이 좋은 팔을 압도적으로 선택한다."""
+    cfg = E.config({"explore": {"algorithm": "thompson"}})
+    stats = {1: (500, 5), 2: (500, 200), 3: (500, 15)}                # CTR 1% · 40% · 3%
+    wins = sum(1 for s in range(50) if E.choose([1, 2, 3], stats, 1, cfg, np.random.default_rng(s)) == [2])
+    assert wins >= 45                                                   # 50회 중 45회 이상 2번 팔 선택
+
+
+def test_choose_thompson_still_explores_unseen_arms_via_prior():
+    """노출 0 인 팔도 Beta prior (1,1) 에서 샘플링 → 탐색 기회를 얻음 (UCB 와 같은 철학)."""
+    cfg = E.config({"explore": {"algorithm": "thompson"}})
+    stats = {1: (100, 50), 2: (0, 0)}                                   # 2번 팔 미노출
+    picks = {tuple(E.choose([1, 2], stats, 1, cfg, np.random.default_rng(s))) for s in range(50)}
+    assert (1,) in picks and (2,) in picks                              # 두 팔 모두 최소 한 번은 선택됨
+
+
+def test_choose_thompson_is_deterministic_with_fixed_seed():
+    """같은 seed · 같은 입력 → 같은 출력. 재현 가능 (PR 평가 · 테스트용)."""
+    cfg = E.config({"explore": {"algorithm": "thompson"}})
+    stats = {1: (10, 1), 2: (10, 5), 3: (10, 2)}
+    r1 = E.choose([1, 2, 3], stats, 2, cfg, np.random.default_rng(42))
+    r2 = E.choose([1, 2, 3], stats, 2, cfg, np.random.default_rng(42))
+    assert r1 == r2 and len(r1) == 2
+
+
+def test_choose_thompson_respects_beta_prior_overrides():
+    """ts_beta 를 크게 (= 보수적 prior) 하면 미노출 팔 샘플이 낮아져 기존 CTR 상위 팔이 더 자주 뽑힌다."""
+    cfg_default = E.config({"explore": {"algorithm": "thompson"}})      # Beta(1, 1)
+    cfg_pessim = {**cfg_default, "ts_beta": 20.0}                       # Beta(1, 20) — 미노출은 CTR ~5% 로 본다
+    stats = {1: (200, 60), 2: (0, 0)}                                   # 1번 CTR 30%, 2번 미노출
+    wins_default = sum(1 for s in range(50) if E.choose([1, 2], stats, 1, cfg_default, np.random.default_rng(s)) == [1])
+    wins_pessim = sum(1 for s in range(50) if E.choose([1, 2], stats, 1, cfg_pessim, np.random.default_rng(s)) == [1])
+    assert wins_pessim >= wins_default                                  # 보수적 prior 일수록 안전 팔 더 자주
 
 
 def test_place_keeps_length_and_puts_exploration_at_positions():
