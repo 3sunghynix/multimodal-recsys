@@ -206,19 +206,21 @@ def term_matches(text: str | None, term: str) -> bool:
 
 def item_matches_filters(parsed: dict, title: str | None,
                          description: str | None = None, category: str | None = None) -> bool:
-    """추출된 color/category 가 title · description · category 에 **단어 경계** 로 하나라도 맞으면 True.
+    """추출된 color/category 가 단어 경계로 하나라도 맞으면 True.
+
+    - 색: title + description (H&M 은 설명에만 색 표기 많음)
+    - 카테고리: title + category 만 (description 은 "pair with jeans"·"dress up" 등 상품 종류와
+      무관한 문맥으로 false positive 많음 — 리뷰 피드백 반영).
 
     가격은 라우터에서 이미 SQL `Item.price <=` 로 걸렀다 — 여기선 체크 불필요.
-    `allowed` 집합을 좁히는 Python 측 재검증 용도.
     """
     if parsed.get("colors"):
-        # 색은 제목 또는 설명 (H&M 은 설명에만 색 표기 많음) 에 한 색이라도 있으면 통과
         if not any(term_matches(title, c) or term_matches(description, c) for c in parsed["colors"]):
             return False
     if parsed.get("categories"):
         for cat_en in parsed["categories"]:
             for term in get_category_terms(cat_en):
-                if term_matches(title, term) or term_matches(description, term) or term_matches(category, term):
+                if term_matches(title, term) or term_matches(category, term):
                     break
             else:
                 continue           # 이 카테고리의 어떤 동의어도 못 맞음 → 다음 카테고리 확인

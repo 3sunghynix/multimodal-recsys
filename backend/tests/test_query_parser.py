@@ -205,7 +205,32 @@ def test_item_matches_filters_category_via_synonym():
     assert item_matches_filters(parsed, "black jumper", None, None)
 
 
+def test_item_matches_filters_category_ignores_description():
+    """리뷰 반영: 카테고리는 title · category 만 — description 의 'pair with jeans' 류 오탐 방지."""
+    parsed = parse("청바지")
+    # 제목에 jeans 없고 설명에만 있어도 통과 안 됨 (너무 느슨해서 1.5만 건 들어온 사례)
+    assert not item_matches_filters(parsed, "Red belt with buckle", "Pair with jeans and a tee", "Belt")
+    # title 에 jeans 있으면 당연히 통과
+    assert item_matches_filters(parsed, "Classic blue jeans", "any desc", None)
+    # category 열에 있어도 통과
+    assert item_matches_filters(parsed, "Slim-fit denim", None, "Jeans > Slim")
+
+
+def test_item_matches_filters_color_still_uses_description():
+    """색은 description 에 있어도 통과 유지 (H&M 데이터 패턴, PR #99 리뷰 1 반영)."""
+    parsed = parse("검정 드레스")
+    # 색은 설명, 카테고리는 제목 — 둘 다 어느 한 쪽은 title/category 에 있어야 함.
+    assert item_matches_filters(parsed, "Classic A-line dress", "Elegant black dress for evening", None)
+
+
 def test_item_matches_filters_rejects_mismatch():
     parsed = parse("빨간 니트")
     assert not item_matches_filters(parsed, "blue sweater", None, None)             # 색 불일치
     assert not item_matches_filters(parsed, "red jeans", None, None)                # 카테고리 불일치
+
+
+def test_high_heel_compound_matched():
+    """리뷰 반영: '힐' 1글자 경계 규칙 때문에 '하이힐' 이 모두 안 걸림 → GLOSSARY 명시 등록."""
+    r = parse("검정 하이힐")
+    assert "heels" in r["categories"]
+    assert r["colors"] == ["black"]

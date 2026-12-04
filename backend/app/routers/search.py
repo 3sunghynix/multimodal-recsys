@@ -119,36 +119,41 @@ async def search(
     if brand_id is not None:
         keep &= ix.brands == brand_id
     if parsed and has_filters(parsed):
-        # 1) 가격은 숫자 비교라 그대로 SQL. 2) 색/카테고리는 ILIKE substring 으로 **coarse** 사전 추림
-        #    (ILIKE '%red%' 는 'shredded'·'Fred' 도 걸리지만, 바로 아래에서 Python `\b` 정규식으로 재검증).
+        # 1) 가격은 숫자 비교라 그대로 SQL. 2) 색/카테고리는 ILIKE substring 으로 coarse 사전 추림 후
+        #    Python `\b단어\b` 로 재검증 (red vs shredded 등).  3) **가격만** 있는 질의 (예: "10만원 이하")
+        #    는 Python 재검증 불필요 → 단일 컬럼 SELECT 로 빠르게 (리뷰 피드백: 전체 카탈로그 title/description
+        #    매번 가져오면 p95 2s 넘어감).
         price_filters = []
         if "max_usd" in parsed["price"]:
             price_filters.append(Item.price <= parsed["price"]["max_usd"])
         if "min_usd" in parsed["price"]:
             price_filters.append(Item.price >= parsed["price"]["min_usd"])
-        text_filters = []
-        if parsed["colors"]:                                    # 색: title 또는 description (H&M 은 제목에 색 없는 경우 많음)
-            text_filters.append(or_(*(
-                [Item.title.ilike(f"%{c}%") for c in parsed["colors"]]
-                + [Item.description.ilike(f"%{c}%") for c in parsed["colors"]]
-            )))
-        if parsed["categories"]:                                # 카테고리: 동의어 OR — "knit sweater" → knit/sweater/jumper/pullover
-            opts = []
-            for cat_en in parsed["categories"]:
-                for term in get_category_terms(cat_en):
-                    opts.append(Item.title.ilike(f"%{term}%"))
-                    opts.append(Item.category.ilike(f"%{term}%"))
-                    opts.append(Item.description.ilike(f"%{term}%"))
-            text_filters.append(or_(*opts))
-        # Python 측 단어 경계 재검증 — ILIKE pre-filter → 실제 `\b단어\b` 정합성 체크 (red vs shredded 등)
-        rows = db.execute(
-            select(Item.id, Item.title, Item.description, Item.category)
-            .where(*price_filters, *text_filters)
-        ).all()
-        allowed = {iid for iid, title, desc, cat in rows if item_matches_filters(parsed, title, desc, cat)}
+        has_text = bool(parsed["colors"] or parsed["categories"])
+        if not has_text:
+            # 가격 전용 — id 만 가져오면 됨 (무거운 title/description 조회 생략).
+            allowed = set(db.scalars(select(Item.id).where(*price_filters)).all())
+        else:
+            text_filters = []
+            if parsed["colors"]:                                # 색: title 또는 description (H&M 은 제목에 색 없는 경우 많음)
+                text_filters.append(or_(*(
+                    [Item.title.ilike(f"%{c}%") for c in parsed["colors"]]
+                    + [Item.description.ilike(f"%{c}%") for c in parsed["colors"]]
+                )))
+            if parsed["categories"]:                            # 카테고리: title · category 만 (description 은 "pair with jeans" 등 오탐 많음)
+                opts = []
+                for cat_en in parsed["categories"]:
+                    for term in get_category_terms(cat_en):
+                        opts.append(Item.title.ilike(f"%{term}%"))
+                        opts.append(Item.category.ilike(f"%{term}%"))
+                text_filters.append(or_(*opts))
+            rows = db.execute(
+                select(Item.id, Item.title, Item.description, Item.category)
+                .where(*price_filters, *text_filters)
+            ).all()
+            allowed = {iid for iid, title, desc, cat in rows if item_matches_filters(parsed, title, desc, cat)}
         # Graceful fallback: 색/카테고리 때문에 결과가 k 보다 적어지면 완화 (가격만 유지) — 안내는 parsed_query.relaxed 로.
         relaxed = False
-        if len(allowed) < k and (parsed["colors"] or parsed["categories"]):
+        if has_text and len(allowed) < k:
             if price_filters:
                 allowed = set(db.scalars(select(Item.id).where(*price_filters)).all())
             else:

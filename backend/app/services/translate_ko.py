@@ -45,7 +45,8 @@ GLOSSARY = {
     "속옷": "underwear", "브라": "bra", "팬티": "panties", "양말": "socks", "스타킹": "tights",
     # 신발
     "신발": "shoes", "운동화": "sneakers", "스니커즈": "sneakers", "러닝화": "running shoes", "구두": "dress shoes",
-    "로퍼": "loafers", "부츠": "boots", "앵클": "ankle", "샌들": "sandals", "슬리퍼": "slippers", "힐": "heels",
+    "로퍼": "loafers", "부츠": "boots", "앵클": "ankle", "샌들": "sandals", "슬리퍼": "slippers",
+    "힐": "heels", "하이힐": "heels",      # "힐" 1글자 경계 규칙 때문에 "하이힐" 명시 필요
     "플랫슈즈": "flats", "슬립온": "slip-on",
     # 잡화
     "모자": "hat", "야구모자": "baseball cap", "볼캡": "baseball cap", "캡": "cap", "버킷햇": "bucket hat",
