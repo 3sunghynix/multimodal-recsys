@@ -69,8 +69,10 @@ def test_choose_thompson_prefers_arm_with_clear_reward_advantage():
 
 
 def test_choose_thompson_still_explores_unseen_arms_via_prior():
-    """노출 0 인 팔도 Beta prior (1,1) 에서 샘플링 → 탐색 기회를 얻음 (UCB 와 같은 철학)."""
-    cfg = E.config({"explore": {"algorithm": "thompson"}})
+    """노출 0 인 팔도 prior 에서 샘플링 → 탐색 기회를 얻음. 균등 Beta(1,1) prior 로 명시해서 보여줌."""
+    # 기본 prior Beta(1, 19) 는 미노출 평균 5% 라, CTR 50% 상품과 붙이면 거의 안 뽑힘 (운영상 바람직).
+    # 여기선 "미노출 팔도 어쨌든 prior 로 뽑힐 수 있다" 를 보이기 위해 Beta(1,1) 로 명시 오버라이드.
+    cfg = E.config({"explore": {"algorithm": "thompson", "ts_alpha": 1.0, "ts_beta": 1.0}})
     stats = {1: (100, 50), 2: (0, 0)}                                   # 2번 팔 미노출
     picks = {tuple(E.choose([1, 2], stats, 1, cfg, np.random.default_rng(s))) for s in range(50)}
     assert (1,) in picks and (2,) in picks                              # 두 팔 모두 최소 한 번은 선택됨
@@ -85,14 +87,23 @@ def test_choose_thompson_is_deterministic_with_fixed_seed():
     assert r1 == r2 and len(r1) == 2
 
 
-def test_choose_thompson_respects_beta_prior_overrides():
-    """ts_beta 를 크게 (= 보수적 prior) 하면 미노출 팔 샘플이 낮아져 기존 CTR 상위 팔이 더 자주 뽑힌다."""
-    cfg_default = E.config({"explore": {"algorithm": "thompson"}})      # Beta(1, 1)
-    cfg_pessim = {**cfg_default, "ts_beta": 20.0}                       # Beta(1, 20) — 미노출은 CTR ~5% 로 본다
-    stats = {1: (200, 60), 2: (0, 0)}                                   # 1번 CTR 30%, 2번 미노출
-    wins_default = sum(1 for s in range(50) if E.choose([1, 2], stats, 1, cfg_default, np.random.default_rng(s)) == [1])
-    wins_pessim = sum(1 for s in range(50) if E.choose([1, 2], stats, 1, cfg_pessim, np.random.default_rng(s)) == [1])
-    assert wins_pessim >= wins_default                                  # 보수적 prior 일수록 안전 팔 더 자주
+def test_choose_thompson_default_prior_matches_ctr_scale():
+    """리뷰 피드백: 기본 prior Beta(1, 19) 가 균등 Beta(1, 1) 보다 미노출 팔을 덜 뽑는다.
+
+    노출 200 · 클릭 10 (CTR 5%) vs 미노출 팔 비교:
+    - Beta(1,1) prior: 미노출이 ~95% 확률로 이김 (평균 50% vs 5% → 미노출만 뽑힘)
+    - Beta(1,19) prior: 미노출이 ~36% 확률로 이김 (양쪽 평균 5% → 반반)
+    """
+    cfg_uniform = E.config({"explore": {"algorithm": "thompson", "ts_alpha": 1.0, "ts_beta": 1.0}})
+    cfg_default = E.config({"explore": {"algorithm": "thompson"}})      # Beta(1, 19) — 새 default
+    stats = {1: (200, 10), 2: (0, 0)}                                   # 1: CTR 5%, 2: 미노출
+    seen_wins_uniform = sum(1 for s in range(200)
+                            if E.choose([1, 2], stats, 1, cfg_uniform, np.random.default_rng(s)) == [1])
+    seen_wins_default = sum(1 for s in range(200)
+                            if E.choose([1, 2], stats, 1, cfg_default, np.random.default_rng(s)) == [1])
+    # 균등 prior 는 미노출이 거의 이김 → 노출 팔 승률 낮음 (<20%). 기본 prior 는 반반에 가까움 (>50%).
+    assert seen_wins_uniform < 20                                       # 균등 prior: 200 중 <20 → 미노출 지배
+    assert seen_wins_default > 100                                      # 기본 prior: 200 중 >100 → 안전 팔이 더 많이 뽑힘
 
 
 def test_place_keeps_length_and_puts_exploration_at_positions():

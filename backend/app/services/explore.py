@@ -11,8 +11,9 @@
      UCB1(기본): CTR + c·√(ln N / n). 노출 0인 상품은 무한대 → 신규 상품이 먼저 노출된다.
      ε-greedy: 확률 ε로 후보 중 무작위, 아니면 CTR 최고.
      Thompson Sampling (보너스 과제 4): 팔마다 Beta(α=clicks+a, β=views−clicks+b) 분포에서 1회 샘플 →
-       샘플 값 큰 n개. UCB 처럼 노출 0 상품도 prior 로 평등하게 뽑히지만, 결정론이 약해 (랜덤 샘플) 수렴이
-       더 매끄럽다. Regret 비교: docs/project/MAB_탐색.md "알고리즘 비교".
+       샘플 값 큰 n개. prior 는 CTR 규모(~5%) 에 맞춰 Beta(1, 19) — Beta(1, 1) 은 미노출 상품을
+       평균 50% 로 가정해 탐색이 미노출 상품 무작위가 된다 (UCB c=1 과 같은 이유로 c=0.3 쓰는 것처럼).
+       알고리즘 비교 (regret · 누적 CTR) 는 후속 PR 에서 추가.
    - 자리: k ≥ 10이면 2개, 아니면 1개를 positions(기본 4 · 9번째)에 넣고 원래 목록은 그만큼 뒤에서 뺀다.
      응답에서 is_exploration=True, reason="mab_exploration".
 2. 같은 소분류 연속 제한 (항상): 같은 소분류가 max_run(기본 2)개를 넘어 이어지면 뒤에서 다른 소분류
@@ -33,8 +34,11 @@ DEFAULT = {
     "c": 0.3,                  # UCB 탐색 강도. 보상(CTR)이 0.1 안팎이라 UCB1 원형의 c=1은 보너스가 CTR 차이를 덮어
                                # 거의 돌아가며 고르기가 된다 (모의 실험: 2,000회 뒤 상위 5개 비중 c=1 → 19%, c=0.3 → 63%)
     "epsilon": 0.1,            # ε-greedy 무작위 비율
-    "ts_alpha": 1.0,           # Thompson Sampling Beta prior α (success). 1.0 = 균등 분포 (= 사전 지식 없음)
-    "ts_beta": 1.0,            # Thompson Sampling Beta prior β (failure). 1 이상이면 조금 더 보수적
+    "ts_alpha": 1.0,           # Thompson Sampling Beta(α, β) prior α (success).
+    "ts_beta": 19.0,           # TS prior β (failure). Beta(1,19) 평균 5% — 운영 CTR 규모에 맞춤.
+                               # Beta(1,1) 균등 prior 는 미노출 상품을 50% 로 봐서 탐색이 "미노출 중 랜덤"
+                               # 이 됨 (노출 200 · 클릭 10 상품을 미노출 상품이 95% 확률로 이김). Beta(1,19)
+                               # 는 같은 비교에서 64% 로 떨어져 탐색 · 활용이 실제로 나뉨.
     "slots": 2,                # k ≥ min_k_two_slots일 때 탐색 슬롯 수 (명세: 상위 N개 중 1 ~ 2개)
     "min_k_two_slots": 10,     # 이보다 작은 k에서는 1개
     "positions": [3, 8],       # 0부터 센 자리 (4 · 9번째). k를 넘으면 마지막 자리로
@@ -98,9 +102,10 @@ def choose(candidates: list[int], stats: dict[int, tuple[int, int]], n: int, cfg
             rest.remove(j)
         return [candidates[j] for j in picked]
     if cfg["algorithm"] == "thompson":
-        # Thompson Sampling: 팔마다 Beta(α=clicks+a, β=views−clicks+b) 분포에서 샘플 → 큰 값 n개.
-        # 노출 0인 팔은 prior Beta(a, b) 에서 뽑혀 UCB 처럼 탐색 기회를 얻지만, 샘플 기반이라 결정론 약함
-        # (같은 rng/seed 면 재현). CTR 차이가 쌓이면 자연스럽게 지수적으로 확신 수렴 (Chapelle & Li 2011).
+        # Thompson Sampling: 팔마다 Beta(α=clicks+a, β=views−clicks+b) 에서 샘플 → 큰 값 n개.
+        # 노출 0 팔도 prior Beta(a, b) 에서 뽑혀 탐색 기회를 얻음. seed 고정 시 재현 (rng.beta).
+        # 기본 prior Beta(1, 19) 는 운영 CTR 규모(~5%) 와 비슷 — Beta(1, 1) 균등 prior 는 미노출을
+        # 평균 50% 로 가정해 탐색이 "미노출 중 랜덤" 이 됨.
         a_prior, b_prior = float(cfg["ts_alpha"]), float(cfg["ts_beta"])
         samples = [float(rng.beta(min(c, v) + a_prior, max(v - c, 0) + b_prior)) for v, c in vc]
         order = sorted(range(len(candidates)), key=lambda r: (-samples[r], candidates[r] not in new_ids, r))
