@@ -55,7 +55,55 @@ def test_choose_epsilon_greedy_exploits_with_zero_epsilon_and_randomizes_with_on
 
 def test_choose_rejects_unknown_algorithm():
     with pytest.raises(ValueError):
-        E.choose([1], {}, 1, {**E.DEFAULT, "algorithm": "thompson"}, np.random.default_rng(0))
+        E.choose([1], {}, 1, {**E.DEFAULT, "algorithm": "unknown_bandit"}, np.random.default_rng(0))
+
+
+# ─── Thompson Sampling (보너스 과제 4) ─────────────────────────────────────
+
+def test_choose_thompson_prefers_arm_with_clear_reward_advantage():
+    """CTR 격차가 크면 (1% vs 40%) Thompson Sampling 이 좋은 팔을 압도적으로 선택한다."""
+    cfg = E.config({"explore": {"algorithm": "thompson"}})
+    stats = {1: (500, 5), 2: (500, 200), 3: (500, 15)}                # CTR 1% · 40% · 3%
+    wins = sum(1 for s in range(50) if E.choose([1, 2, 3], stats, 1, cfg, np.random.default_rng(s)) == [2])
+    assert wins >= 45                                                   # 50회 중 45회 이상 2번 팔 선택
+
+
+def test_choose_thompson_still_explores_unseen_arms_via_prior():
+    """노출 0 인 팔도 prior 에서 샘플링 → 탐색 기회를 얻음. 균등 Beta(1,1) prior 로 명시해서 보여줌."""
+    # 기본 prior Beta(1, 19) 는 미노출 평균 5% 라, CTR 50% 상품과 붙이면 거의 안 뽑힘 (운영상 바람직).
+    # 여기선 "미노출 팔도 어쨌든 prior 로 뽑힐 수 있다" 를 보이기 위해 Beta(1,1) 로 명시 오버라이드.
+    cfg = E.config({"explore": {"algorithm": "thompson", "ts_alpha": 1.0, "ts_beta": 1.0}})
+    stats = {1: (100, 50), 2: (0, 0)}                                   # 2번 팔 미노출
+    picks = {tuple(E.choose([1, 2], stats, 1, cfg, np.random.default_rng(s))) for s in range(50)}
+    assert (1,) in picks and (2,) in picks                              # 두 팔 모두 최소 한 번은 선택됨
+
+
+def test_choose_thompson_is_deterministic_with_fixed_seed():
+    """같은 seed · 같은 입력 → 같은 출력. 재현 가능 (PR 평가 · 테스트용)."""
+    cfg = E.config({"explore": {"algorithm": "thompson"}})
+    stats = {1: (10, 1), 2: (10, 5), 3: (10, 2)}
+    r1 = E.choose([1, 2, 3], stats, 2, cfg, np.random.default_rng(42))
+    r2 = E.choose([1, 2, 3], stats, 2, cfg, np.random.default_rng(42))
+    assert r1 == r2 and len(r1) == 2
+
+
+def test_choose_thompson_default_prior_matches_ctr_scale():
+    """리뷰 피드백: 기본 prior Beta(1, 19) 가 균등 Beta(1, 1) 보다 미노출 팔을 덜 뽑는다.
+
+    노출 200 · 클릭 10 (CTR 5%) vs 미노출 팔 비교:
+    - Beta(1,1) prior: 미노출이 ~95% 확률로 이김 (평균 50% vs 5% → 미노출만 뽑힘)
+    - Beta(1,19) prior: 미노출이 ~36% 확률로 이김 (양쪽 평균 5% → 반반)
+    """
+    cfg_uniform = E.config({"explore": {"algorithm": "thompson", "ts_alpha": 1.0, "ts_beta": 1.0}})
+    cfg_default = E.config({"explore": {"algorithm": "thompson"}})      # Beta(1, 19) — 새 default
+    stats = {1: (200, 10), 2: (0, 0)}                                   # 1: CTR 5%, 2: 미노출
+    seen_wins_uniform = sum(1 for s in range(200)
+                            if E.choose([1, 2], stats, 1, cfg_uniform, np.random.default_rng(s)) == [1])
+    seen_wins_default = sum(1 for s in range(200)
+                            if E.choose([1, 2], stats, 1, cfg_default, np.random.default_rng(s)) == [1])
+    # 균등 prior 는 미노출이 거의 이김 → 노출 팔 승률 낮음 (<20%). 기본 prior 는 반반에 가까움 (>50%).
+    assert seen_wins_uniform < 20                                       # 균등 prior: 200 중 <20 → 미노출 지배
+    assert seen_wins_default > 100                                      # 기본 prior: 200 중 >100 → 안전 팔이 더 많이 뽑힘
 
 
 def test_place_keeps_length_and_puts_exploration_at_positions():

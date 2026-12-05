@@ -43,9 +43,10 @@
 
 | 설정 | 기본값 | 뜻 |
 |---|---|---|
-| `algorithm` | `ucb` | `ucb` 또는 `epsilon_greedy` |
+| `algorithm` | `ucb` | `ucb` · `epsilon_greedy` · `thompson` |
 | `c` | 0.3 | UCB 탐색 강도. CTR이 0.1 안팎이라 UCB1 원형 c = 1은 보너스가 CTR 차이를 덮는다 — 팔 50개 · CTR 0 ~ 0.2 모의 실험 2,000회 뒤 상위 5개 상품 선택 비중 c = 1: 19%, c = 0.3: 63% (평균 CTR 0.12 → 0.16, seed 5개 평균) |
 | `epsilon` | 0.1 | ε-greedy 무작위 비율 |
+| `ts_alpha` · `ts_beta` | 1.0 · 19.0 | Thompson Sampling Beta prior (α, β). Beta(1, 19) 평균 5% — 운영 CTR 규모와 비슷. Beta(1, 1) 균등 prior 는 미노출 상품을 평균 50% 로 가정해 탐색이 "미노출 중 랜덤" 이 됨 (UCB1 원형 c = 1 과 같은 이유로 c = 0.3 쓰는 것처럼). |
 | `slots` · `min_k_two_slots` | 2 · 10 | k ≥ 10이면 2개, 아니면 1개 |
 | `positions` | [3, 8] | 0부터 센 자리 (4 · 9번째) |
 | `new_days` | 7 | 신규 상품 기준 일수 |
@@ -129,4 +130,14 @@ docker compose run --rm --no-deps \
 - 파일럿의 학습은 묶음 단위다 (묶음 안에서는 같은 통계). 서비스는 요청마다 DB 집계를 읽는다.
 - 보상 집계(`item_stats`)는 지금 모든 비 setup view · click을 센다. 이벤트연결규약 결정 3(view = 추천 노출, `request_id` 있는 것) 이후에는 `request_id IS NOT NULL`인 이벤트만 세도록 바꾼다 — `events.request_id`가 들어오는 형우님 이벤트 쪽 작업 후 후속 PR.
 - 탐색은 기본 꺼짐(`params.explore` 없음). C가 첫 세션 클릭률 −2.2%p라, 켤지는 운영 결정 — 켤 때의 대가는 신규 상품 노출 199/200 · 추천 다양성 2배.
-- Thompson Sampling은 보너스 과제로 남겨 둔다 (`algorithm` 값 추가로 확장).
+- Thompson Sampling 은 `algorithm: "thompson"` 으로 켤 수 있다 (보너스 과제 4, #100). 기본 prior Beta(1, 19) 는 운영 CTR 규모와 맞췄다. Regret · 누적 CTR · 최적 팔 선택 비율 비교 (ε-greedy · UCB c=0.3 · TS) 는 [10. 알고리즘 비교](#10-알고리즘-비교) 참조 — 아직 측정 전, 후속 PR 로 채운다.
+
+## 10. 알고리즘 비교 — 후속 PR
+
+보너스 과제 4 요구는 "ε-greedy 대신 Thompson Sampling 을 구현해 수렴 속도 · Regret 비교". PR #100 은 알고리즘 구현 + 기본 prior (Beta(1, 19), 운영 CTR 규모) + 테스트까지 포함한다. 실제 비교 시뮬레이션 (ε-greedy · UCB c=0.3 · Thompson Beta(1,19) 의 누적 regret · 최적 팔 선택 비율 · 묶음별 탐색 CTR) 은 기존 파일럿을 재사용해 돌릴 수 있다:
+
+```bash
+docker compose run --rm --no-deps api python -m simulator.catalog_pilot \n  --customers 10000 --seed 42 --arms ABC --batches 10 --new-items 200 \n  --out /app/simulator/runs/catalog_pilot_thompson \n  --explore-config '{"algorithm":"thompson"}'
+```
+
+6절 UCB 결과와 바로 비교. 후속 PR 에서 결과 표 (각 알고리즘의 첫 세션 클릭률 · 탐색 CTR · 신규 상품 노출 · 누적 regret 추정) 를 이 절에 추가한다. 담당: 광석.
