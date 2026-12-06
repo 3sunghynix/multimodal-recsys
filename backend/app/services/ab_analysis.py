@@ -7,7 +7,8 @@
   · 보조 지표: CTR(클릭/노출, 고객 단위 delta method) · 장바구니 고객 비율 · 구매 고객 비율.
       p 는 Holm(FWER) · BH(FDR) 보정 값을 함께 준다. 보조 지표만으로 "이겼다"고 하지 않는다.
   · 가드레일 (나빠지면 안 되는 것): SRM(배정 비율, p < 0.001이면 실패) · 구매 고객 비율 비열등성
-      (차이 CI 하한 ≥ −margin × 기준률) · 빈 슬롯 비율(추천이 k개보다 적게 나간 요청) 악화 ≤ 1%p.
+      (차이 CI 하한 ≥ −margin × 기준률) · 빈 슬롯 비율(추천이 k개보다 적게 나간 요청) 악화 ≤ 1%p ·
+      응답 시간 p95 ≤ 200ms (명세, recommend_requests.latency_ms — 값이 없으면 판정 보류 None).
   · 표본 수: 주 지표 기준률에서 상대 MDE(기본 10%)를 검출하는 그룹별 고객 수, 현재 검정력 · 현재 MDE.
 기존 /stats 의 노출 단위 CTR · CVR Z-test(명세 4.5)는 그대로 두고, 이 결과를 옆에 붙인다.
 """
@@ -38,6 +39,7 @@ class VariantData:
     users: dict[int, UserCounts] = field(default_factory=dict)     # 비 setup 이벤트가 있는 고객
     requests: int = 0
     short_requests: int = 0                                         # len(item_ids) < k
+    latencies_ms: list[float] = field(default_factory=list)         # 요청별 처리 시간 (latency_ms 가 있는 요청)
 
     @property
     def exposed(self) -> list[UserCounts]:
@@ -46,6 +48,14 @@ class VariantData:
 
 def _rate(x: int, n: int) -> float:
     return x / n if n else 0.0
+
+
+def p95(values: list[float]) -> float | None:
+    """nearest-rank 95번째 백분위수 (명세 측정과 같은 방식). 값이 없으면 None."""
+    if not values:
+        return None
+    s = sorted(values)
+    return float(s[max(math.ceil(0.95 * len(s)) - 1, 0)])
 
 
 def _binary(metric: str, b: VariantData, t: VariantData, attr: str) -> dict:
@@ -72,7 +82,7 @@ def _ctr_delta(b: VariantData, t: VariantData) -> dict:
 
 
 def analyze(variants: list[VariantData], *, alpha: float = ALPHA, power: float = 0.8, mde_rel: float = 0.10,
-            purchase_margin_rel: float = 0.10, short_margin: float = 0.01) -> dict:
+            purchase_margin_rel: float = 0.10, short_margin: float = 0.01, latency_p95_ms: float = 200.0) -> dict:
     """variants[0] = baseline (알파벳 순 첫 그룹 — 기존 /stats 와 같음)."""
     if len(variants) < 2:
         return {"status": "need_two_variants"}
@@ -104,6 +114,11 @@ def analyze(variants: list[VariantData], *, alpha: float = ALPHA, power: float =
         guardrails.append({"name": "short_response_rate", "treatment": t.name,
                            "rule": f"추천이 k개보다 적게 나간 요청 비율 악화 ≤ {short_margin:.0%}p",
                            "baseline": bs, "value": ts, "ok": None if not t.requests else ts - bs <= short_margin})
+        lb, lt = p95(base.latencies_ms), p95(t.latencies_ms)
+        guardrails.append({"name": "latency_p95", "treatment": t.name,
+                           "rule": f"요청 처리 시간 p95 ≤ {latency_p95_ms:.0f}ms (명세)", "baseline": lb, "value": lt,
+                           "threshold": latency_p95_ms, "n": len(t.latencies_ms),
+                           "ok": None if lt is None else lt <= latency_p95_ms})
 
     p1 = primary[0]["baseline_rate"]
     n1, n2 = primary[0]["baseline_n"], primary[0]["treatment_n"]
