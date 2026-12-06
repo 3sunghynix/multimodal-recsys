@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from statistics import NormalDist
 
 from app.services.stats import (benjamini_hochberg, holm, mde_two_proportions, newcombe_diff_ci_95,
                                 power_two_proportions, ratio_delta_z, sample_size_two_proportions, srm_test,
@@ -48,6 +49,14 @@ class VariantData:
 
 def _rate(x: int, n: int) -> float:
     return x / n if n else 0.0
+
+
+def noninferiority_n(p: float, margin_abs: float, alpha: float = ALPHA, power: float = 0.8) -> int | None:
+    """참 차이 0일 때 비열등(차이의 (1 − α) 구간 하한 ≥ −margin)을 보이는 그룹당 고객 수."""
+    if not 0 < p < 1 or margin_abs <= 0:
+        return None
+    z = NormalDist().inv_cdf(1 - alpha / 2) + NormalDist().inv_cdf(power)
+    return math.ceil(z * z * 2 * p * (1 - p) / margin_abs ** 2)
 
 
 def p95(values: list[float]) -> float | None:
@@ -106,10 +115,25 @@ def analyze(variants: list[VariantData], *, alpha: float = ALPHA, power: float =
     for t in rest:
         pur = next(c for c in secondary if c["metric"] == "user_purchase_rate" and c["treatment"] == t.name)
         margin = purchase_margin_rel * pur["baseline_rate"]
+        lo, hi = pur["diff_ci_95"]
+        need = noninferiority_n(pur["baseline_rate"], margin, alpha, power)
+        enough = need is not None and min(pur["baseline_n"], pur["treatment_n"]) >= need
+        # 통과: 하한 ≥ −margin. 실패: 유의하게 나쁨(상한 < 0) 또는 표본이 충분한데 하한 < −margin.
+        # 표본이 모자라고 유의하게 나쁘지도 않으면 판정 보류(None) — 그룹당 3,000명에서 −10% 기준은 A/A(참 차이 0)도
+        # 71%가 실패했다 (docs/project/서버AB_결과.md 2-1, simulator/guardrail_check.py).
+        if pur["baseline_n"] == 0 or lo is None:
+            ok = None
+        elif lo >= -margin:
+            ok = True
+        elif hi < 0 or enough:
+            ok = False
+        else:
+            ok = None
         guardrails.append({"name": "purchase_noninferiority", "treatment": t.name,
-                           "rule": f"구매 고객 비율 차이 CI 하한 ≥ −{purchase_margin_rel:.0%} × 기준률",
-                           "value": pur["diff_ci_95"][0], "threshold": -margin,
-                           "ok": None if pur["baseline_n"] == 0 else pur["diff_ci_95"][0] >= -margin})
+                           "rule": f"구매 고객 비율 차이 CI 하한 ≥ −{purchase_margin_rel:.0%} × 기준률 "
+                                   f"(표본 미달이면 유의하게 나쁠 때만 실패)",
+                           "value": lo, "upper": hi, "threshold": -margin,
+                           "required_n_per_group": need, "enough_n": enough, "ok": ok})
         bs, ts = _rate(base.short_requests, base.requests), _rate(t.short_requests, t.requests)
         guardrails.append({"name": "short_response_rate", "treatment": t.name,
                            "rule": f"추천이 k개보다 적게 나간 요청 비율 악화 ≤ {short_margin:.0%}p",
