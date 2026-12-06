@@ -25,7 +25,10 @@ config = context.config
 config.set_main_option("sqlalchemy.url", settings.database_url)
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # disable_existing_loggers=False: 기본값(True)은 api 시작(lifespan → init_db → alembic) 중에 uvicorn 로거까지 꺼서,
+    # 마이그레이션 오류(예: DB가 다른 브랜치의 리비전에 있음 "Can't locate revision")가 아무 출력 없이 exit 3으로 끝난다
+    # — "alembic 뒤에서 멈춘다"로 보였던 원인.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata
 
