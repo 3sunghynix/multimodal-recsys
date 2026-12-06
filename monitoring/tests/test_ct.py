@@ -12,13 +12,14 @@ NOW=datetime(2026,11,23,10,30,tzinfo=timezone.utc)
 
 
 class FakeAPI:
-    def __init__(self,max_event_id=20000,delta=12000,model=None,views=2000,clicks=10):
-        self.max_event_id,self.delta,self.views,self.clicks=max_event_id,delta,views,clicks
+    def __init__(self,max_event_id=20000,delta=12000,model=None,views=2000,clicks=10,rss=2300.0):
+        self.max_event_id,self.delta,self.views,self.clicks,self.rss=max_event_id,delta,views,clicks,rss
         self.model=model or {'id':3,'name':'ume','version':'v1','status':'active','params':{'trained_until_event_id':8000}}
         self.calls=[]
 
     def __call__(self,path,params=None):
         self.calls.append((path,params))
+        if path=='/health':return {'status':'ok','memory_rss_mb':self.rss}
         if path=='/models':return [{'id':1,'name':'popularity','version':'v1','status':'candidate','params':{}},self.model]
         if path=='/metrics/window':
             return dict(window_id=f"{params['start']}__{params['end']}",window_start=params['start'],window_end=params['end'],
@@ -216,3 +217,40 @@ def test_bad_report_after_registration_is_not_retried(tmp_path,policy):
     assert job['status']=='record_failed' and job['registered_version_id']==7 and s['alerts'][-1]['kind']=='report_record_failed'
     s=tick(s,api,policy,NOW,run=trainer(json.dumps(r,indent=2),calls=calls))
     assert len(calls)==1 and s['since_event_id']==20000
+
+
+# ── 운용 지표: 롤백 권고 · 메모리 (멘토 피드백 3) ──
+def _ticks(state,api,policy,hours):
+    from datetime import timedelta
+    for h in hours:
+        state=tick(state,api,policy,NOW+timedelta(hours=h),dry_run=True)
+    return state
+
+
+def test_rollback_recommended_when_new_model_ctr_drops(policy):
+    old=FakeAPI(delta=0,clicks=100)                                       # 이전 모델 CTR 5%
+    state=_ticks({},old,policy,[0,1,2])
+    new=FakeAPI(delta=0,clicks=60,model={'id':9,'name':'ume','version':'v2','status':'active','params':{}})   # 3% (−40%)
+    state=_ticks(state,new,policy,[3,4])
+    assert not [a for a in state['alerts'] if a['kind']=='rollback_recommended']      # 2구간 — 아직
+    state=_ticks(state,new,policy,[5,6])
+    rb=[a for a in state['alerts'] if a['kind']=='rollback_recommended']
+    assert len(rb)==1 and rb[0]['rollback_to_model_version_id']==3 and rb[0]['model_version_id']==9
+    assert rb[0]['previous_ctr_mean']==pytest.approx(0.05)
+
+
+def test_no_rollback_when_new_model_ctr_holds(policy):
+    state=_ticks({},FakeAPI(delta=0,clicks=100),policy,[0,1,2])
+    new=FakeAPI(delta=0,clicks=90,model={'id':9,'name':'ume','version':'v2','status':'active','params':{}})   # −10% (기준 20%)
+    state=_ticks(state,new,policy,[3,4,5,6])
+    assert not [a for a in state['alerts'] if a['kind']=='rollback_recommended']
+
+
+def test_memory_high_alerts_once_per_crossing(policy):
+    api=FakeAPI(delta=0,rss=5000.0)
+    state=_ticks({},api,policy,[0,1])
+    mem=[a for a in state['alerts'] if a['kind']=='memory_high']
+    assert len(mem)==1 and mem[0]['threshold']==policy['memory_rss_mb_maximum'] and state['memory_rss_mb']==5000.0
+    api.rss=2000.0; state=_ticks(state,api,policy,[2])
+    api.rss=4500.0; state=_ticks(state,api,policy,[3])
+    assert len([a for a in state['alerts'] if a['kind']=='memory_high'])==2   # 내려갔다 다시 넘으면 다시 알림
