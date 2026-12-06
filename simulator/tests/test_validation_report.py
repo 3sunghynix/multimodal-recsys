@@ -24,6 +24,7 @@ def test_persona_ab_counts_any_session_and_splits_by_variant():
     b = out["user_purchase_rate"]["p1"]
     assert (b["A"], b["B"]) == (0.0, 1.0)
     assert out["user_add_to_cart_rate"]["p1"]["diff"] == 0.0
+    assert "p_holm" in c and "p_bh" in c                                      # 페르소나 다중 비교 보정 (페르소나 1개면 원래 p)
 
 
 def test_persona_ab_ignores_non_ab_variants():

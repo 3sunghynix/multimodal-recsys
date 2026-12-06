@@ -49,3 +49,23 @@ def compare_customers(records, min_per_arm=100):
             'p_value':math.erfc(abs(z)/math.sqrt(2)) if sufficient and z is not None else None,
             'status':'test_computed' if sufficient else 'insufficient_sample_or_expected_counts',
             'interpretation':'Unadjusted per-persona first-session test; synthetic outcomes only; no automatic winner; no repeated peeking'}
+
+
+def holm(pvalues):
+    """Holm 보정 p (FWER). None은 그대로 None (검정 불가 그룹)."""
+    idx = [i for i, p in enumerate(pvalues) if p is not None]
+    out, m, running = list(pvalues), len(idx), 0.0
+    for rank, i in enumerate(sorted(idx, key=lambda i: pvalues[i])):
+        running = max(running, min(1.0, (m - rank) * pvalues[i]))
+        out[i] = running
+    return out
+
+
+def benjamini_hochberg(pvalues):
+    """Benjamini–Hochberg 보정 p (FDR). None은 그대로 None."""
+    idx = [i for i, p in enumerate(pvalues) if p is not None]
+    out, m, running = list(pvalues), len(idx), 1.0
+    for rank, i in reversed(list(enumerate(sorted(idx, key=lambda i: pvalues[i]), start=1))):
+        running = min(running, pvalues[i] * m / rank)
+        out[i] = min(1.0, running)
+    return out

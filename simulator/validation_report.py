@@ -5,7 +5,8 @@
 2. 페르소나별 — 노출 CTR, 클릭 → 장바구니 → 구매 전환, 구매 상품 평균 가격, 선호 소분류 · 브랜드 일치율
    (설계대로 갈리는지: 예) 가성비 추구형의 구매 가격이 낮고, 브랜드충성의 브랜드 일치율이 높아야 한다)
 3. 페르소나 × A/B — 실행 전체(모든 세션)에서 클릭 · 장바구니 · 구매를 한 번 이상 한 고객 비율, B − A · 95% 구간 · p
-   (ab.compare_customers, 다중 비교 미보정). 그룹은 서버 recommend_requests.variant.
+   (ab.compare_customers). 지표마다 페르소나 7개 비교에 Holm(FWER) · Benjamini–Hochberg(FDR) 보정 p를 함께 준다
+   (멘토 피드백 2). 그룹은 서버 recommend_requests.variant.
 
 실행 (api 컨테이너):
   docker compose run --rm --no-deps -v "$PWD/simulator:/app/simulator" -v "$PWD/recsys:/app/recsys:ro" api \\
@@ -20,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .ab import compare_customers
+from .ab import benjamini_hochberg, compare_customers, holm
 from .config import load_config
 from .persona_behavior import PersonaBehavior
 
@@ -72,6 +73,12 @@ def persona_ab(sess: dict, variants: dict[int, str], pb: PersonaBehavior) -> dic
                                         "diff": round(c["difference_B_minus_A"], 4), "ci95": [round(x, 4) for x in c["ci95"]],
                                         "p": None if c["p_value"] is None else float(f"{c['p_value']:.3g}"),
                                         "n": [c["A"]["customers"], c["B"]["customers"]]}
+        rows = out[f"user_{t}_rate"]
+        names = sorted(rows)
+        ps = [rows[n]["p"] for n in names]
+        for n, p_h, p_b in zip(names, holm(ps), benjamini_hochberg(ps)):
+            rows[n]["p_holm"] = None if p_h is None else float(f"{p_h:.3g}")
+            rows[n]["p_bh"] = None if p_b is None else float(f"{p_b:.3g}")
     return out
 
 
