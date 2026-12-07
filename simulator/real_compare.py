@@ -138,11 +138,11 @@ def mean_ci(values, seed=0, n_boot=1000) -> dict:
                                                         round(float(np.percentile(boots, 97.5)), 4)]}
 
 
-def profile(history: pd.DataFrame, cid: str) -> dict:
-    """T 이전 실제 이력 → engine.make_customers와 같은 모양의 고객 dict."""
+def profile(history: pd.DataFrame, cid: str, budget_quantile: float = 0.75) -> dict:
+    """T 이전 실제 이력 → engine.make_customers와 같은 모양의 고객 dict. 예산 = 구매 가격의 budget_quantile 분위수."""
     return {"customer_id": cid, "preferred_category": history.category.mode().iloc[0],
             "preferred_brands": history.brand_norm.value_counts().index[:3].tolist(),
-            "budget": float(history.price.quantile(0.75)),
+            "budget": float(history.price.quantile(budget_quantile)),
             "initial_purchase_keys": history.item_key.drop_duplicates().tolist()[-50:]}
 
 
