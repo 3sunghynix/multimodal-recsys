@@ -58,8 +58,8 @@ def load(csv: Path) -> pd.DataFrame:
     e["time"] = pd.to_datetime(e.event_time.str.slice(0, 19), format="%Y-%m-%d %H:%M:%S")
     e = pd.DataFrame({"visitorid": e.user_id.values, "timestamp": e.time.astype("int64").values // 1_000_000,
                       "event": e.event_type.astype(str).map(EVENT_MAP).values, "itemid": e.product_id.values,
-                      "category": e.category_id.values, "category_code": e.category_code.astype(str).values,
-                      "brand": e.brand.astype(str).values, "price": e.price.values, "time": e.time.values})
+                      "category": e.category_id.values, "category_code": e.category_code.values,
+                      "brand": e.brand.values, "price": e.price.values, "time": e.time.values})   # 범주형 유지 (메모리)
     return e
 
 
@@ -77,7 +77,7 @@ def extra_groups(A1: pd.DataFrame) -> dict:
     tx["rel"] = tx.price / tx.category.map(med)
     g = tx.groupby("visitorid")
     rel = g.rel.median()
-    known = tx[tx.brand.ne("nan")]
+    known = tx[tx.brand.notna()].assign(brand=lambda d: d.brand.astype(str))
     gb = known.groupby("visitorid")
     top = gb.brand.agg(lambda s: s.value_counts(normalize=True).iloc[0])
     return {"value_seeker": set(rel[rel <= rel.quantile(0.25)].index),
@@ -149,7 +149,7 @@ def main():
     print("loaded", len(e), flush=True)
     report = {"csv": a.csv.name, "events": int(len(e)), "a1_end": str(A1_END.date()), "scopes": {}}
     for scope in ("apparel", "all"):
-        sub = e[e.category_code.str.startswith("apparel")] if scope == "apparel" else e
+        sub = e[e.category_code.astype(str).str.startswith("apparel")] if scope == "apparel" else e
         report["scopes"][scope] = run_scope(sessionize(sub.copy()), old, cal, cal_rates)
         r = report["scopes"][scope]
         print(scope, "passes", r["passes"], "/", r["cells"], flush=True)

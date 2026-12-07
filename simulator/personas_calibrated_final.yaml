@@ -653,93 +653,105 @@ calibration:
         revisit_gap_hours_median: 16.09
   structure:
     decision: 시뮬레이터_보정결과.md 9절 제안 1 — 선호는 잠재 클래스, 행동량은 페르소나 (2026-12-07)
-    preference: latent class logit K=5 (selected by P2 log loss, prespecified)
+    preference: 'latent class logit per source K={''hm'': 1, ''amazon'': 4} (selected
+      by P2 log loss, prespecified)'
     behavior: persona behavior_overrides from RetailRocket (A1 assign / A2 estimate)
     persona_shares: 'not estimable; existing sampling_weight kept (estimated: false)'
     independence_assumption: preference class sampled independently of persona
 preference_classes:
-- id: class_0
-  share: 0.3505
+- id: hm_class_0
+  source: hm
+  share: 1.0
   weights:
-    popularity_affinity: 0.2625
-    familiarity_affinity: 0.034
-    repurchase_affinity: 0.6582
-    price_fit: 0.0453
-  strength: 7.639
+    popularity_affinity: 0.4808
+    familiarity_affinity: 0.0637
+    category_affinity: 0.0392
+    repurchase_affinity: 0.3859
+    price_fit: 0.0304
+  strength: 9.847
   coefficients:
-    popularity_affinity: 2.005
-    familiarity_affinity: 0.26
-    category_affinity: -0.03
-    repurchase_affinity: 5.028
-    brand_affinity: -0.676
-    novelty_affinity: -1.834
-    price_fit: 0.346
-- id: class_1
-  share: 0.0702
+    popularity_affinity: 4.735
+    familiarity_affinity: 0.627
+    category_affinity: 0.386
+    repurchase_affinity: 3.8
+    brand_affinity: -2.046
+    novelty_affinity: 0.0
+    price_fit: 0.299
+    price_affinity: -0.726
+- id: amazon_class_0
+  source: amazon
+  share: 0.2393
   weights:
-    popularity_affinity: 0.4212
-    familiarity_affinity: 0.1527
-    repurchase_affinity: 0.2632
-    brand_affinity: 0.0276
-    price_fit: 0.1353
-  strength: 6.371
+    popularity_affinity: 0.6001
+    familiarity_affinity: 0.1175
+    category_affinity: 0.0787
+    price_fit: 0.1094
+    price_affinity: 0.0943
+  strength: 8.473
   coefficients:
-    popularity_affinity: 2.683
-    familiarity_affinity: 0.973
-    category_affinity: -0.133
-    repurchase_affinity: 1.677
-    brand_affinity: 0.176
-    novelty_affinity: -1.197
-    price_fit: 0.862
-- id: class_2
-  share: 0.1141
+    popularity_affinity: 5.084
+    familiarity_affinity: 0.996
+    category_affinity: 0.667
+    repurchase_affinity: -0.636
+    brand_affinity: -0.364
+    novelty_affinity: -1.277
+    price_fit: 0.927
+    price_affinity: 0.799
+- id: amazon_class_1
+  source: amazon
+  share: 0.0908
   weights:
-    popularity_affinity: 0.613
-    familiarity_affinity: 0.0688
-    category_affinity: 0.0323
-    repurchase_affinity: 0.228
-    price_fit: 0.0579
-  strength: 7.429
+    popularity_affinity: 0.4829
+    familiarity_affinity: 0.1759
+    category_affinity: 0.0174
+    brand_affinity: 0.0656
+    price_fit: 0.1667
+    price_affinity: 0.0915
+  strength: 5.411
   coefficients:
-    popularity_affinity: 4.554
-    familiarity_affinity: 0.511
-    category_affinity: 0.24
-    repurchase_affinity: 1.694
-    brand_affinity: -0.558
-    novelty_affinity: -0.335
-    price_fit: 0.43
-- id: class_3
-  share: 0.2279
+    popularity_affinity: 2.613
+    familiarity_affinity: 0.952
+    category_affinity: 0.094
+    repurchase_affinity: -0.169
+    brand_affinity: 0.355
+    novelty_affinity: -1.278
+    price_fit: 0.902
+    price_affinity: 0.495
+- id: amazon_class_2
+  source: amazon
+  share: 0.3241
   weights:
-    popularity_affinity: 0.8139
-    familiarity_affinity: 0.0194
-    category_affinity: 0.0044
-    repurchase_affinity: 0.14
-    price_fit: 0.0223
-  strength: 20.429
+    popularity_affinity: 0.6527
+    familiarity_affinity: 0.1194
+    brand_affinity: 0.0562
+    price_fit: 0.1717
+  strength: 3.611
   coefficients:
-    popularity_affinity: 16.628
-    familiarity_affinity: 0.396
-    category_affinity: 0.089
-    repurchase_affinity: 2.861
-    brand_affinity: -0.162
-    novelty_affinity: -1.71
-    price_fit: 0.455
-- id: class_4
-  share: 0.2372
+    popularity_affinity: 2.357
+    familiarity_affinity: 0.431
+    category_affinity: -0.146
+    repurchase_affinity: -0.468
+    brand_affinity: 0.203
+    novelty_affinity: -1.2
+    price_fit: 0.62
+    price_affinity: -0.3
+- id: amazon_class_3
+  source: amazon
+  share: 0.3458
   weights:
-    popularity_affinity: 0.2746
-    familiarity_affinity: 0.1678
-    category_affinity: 0.0842
-    repurchase_affinity: 0.3517
-    brand_affinity: 0.0029
-    price_fit: 0.1188
-  strength: 11.207
+    popularity_affinity: 0.3675
+    familiarity_affinity: 0.2588
+    category_affinity: 0.1214
+    brand_affinity: 0.0383
+    price_fit: 0.1388
+    price_affinity: 0.0752
+  strength: 5.642
   coefficients:
-    popularity_affinity: 3.077
-    familiarity_affinity: 1.881
-    category_affinity: 0.944
-    repurchase_affinity: 3.941
-    brand_affinity: 0.033
-    novelty_affinity: -3.193
-    price_fit: 1.331
+    popularity_affinity: 2.074
+    familiarity_affinity: 1.46
+    category_affinity: 0.685
+    repurchase_affinity: -0.04
+    brand_affinity: 0.216
+    novelty_affinity: -2.882
+    price_fit: 0.783
+    price_affinity: 0.424
