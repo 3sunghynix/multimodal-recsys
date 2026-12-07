@@ -140,12 +140,24 @@ def main():
     ap.add_argument("--eval-customers", type=int, default=2000, help="출처별")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--pooled", action="store_true", help="두 출처를 합쳐 한 번에 (출처 통제 열만 — 이전 방식)")
     a = ap.parse_args()
     items = pd.read_parquet(a.catalog / "items.parquet")
     events = pd.read_parquet(a.catalog / "events.parquet")
     rng = np.random.default_rng(a.seed)
-    parts = [collect(prepare_source(items, events, s), a.fit_customers, a.eval_customers, rng) for s in ("hm", "amazon")]
+    parts = {s: collect(prepare_source(items, events, s), a.fit_customers, a.eval_customers, rng) for s in ("hm", "amazon")}
+    # 출처별로 따로 추정한다 (#103 리뷰 1 — 합치면 Amazon이 H&M 재구매 성향을 물려받는다). --pooled는 이전 방식(출처 통제 열).
+    groups = {"pooled": list(parts)} if a.pooled else {s: [s] for s in parts}
+    report = {"seed": a.seed, "pooled": a.pooled, "by_source": {}}
+    for name, srcs in groups.items():
+        report["by_source"][name] = fit_group([parts[s] for s in srcs], a.seed, name,
+                                              lambda: (a.out.parent.mkdir(parents=True, exist_ok=True),
+                                                       a.out.write_text(json.dumps(report, ensure_ascii=False, indent=1),
+                                                                        encoding="utf-8")))
+    a.out.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
 
+
+def fit_group(parts, seed, name, save) -> dict:
     def stack(key):
         Xs, ys, gs, off = [], [], [], 0
         for p in parts:
@@ -158,14 +170,13 @@ def main():
     X2, y2, g2, _ = stack("ev_p2")
     fit_rule = sum((p["fit_rule"] for p in parts), [])
     ev_rule = sum((p["ev_rule"] for p in parts), [])
-    print(f"fit customers {nf}, rows {len(yf)}; eval customers {ne}", flush=True)
-
-    report = {"seed": a.seed, "fit_customers": int(nf), "eval_customers": int(ne), "fit_rows": int(len(yf)), "models": {}}
+    print(f"[{name}] fit customers {nf}, rows {len(yf)}; eval customers {ne}", flush=True)
+    report = {"fit_customers": int(nf), "eval_customers": int(ne), "fit_rows": int(len(yf)), "models": {}}
     n_params = len(FIT_FEATURES) + 2
     for k in KS:
         best = None
         for r in range(RESTARTS if k > 1 else 1):
-            out = em(Xf, yf, gf, nf, k, np.random.default_rng(a.seed + 100 * k + r))
+            out = em(Xf, yf, gf, nf, k, np.random.default_rng(seed + 100 * k + r))
             if best is None or out[3] > best[3]:
                 best = out
         betas, pi, resp, ll = best
@@ -178,10 +189,8 @@ def main():
             "coefficients": [describe(b) for b in betas],
             "p2": predictive(betas, pi, (X1, y1, g1), (X2, y2, g2), ne),
             "rule_by_class": {r: {int(c): round(float(v), 3) for c, v in row.items()} for r, row in cross.iterrows()}}
-        print(k, json.dumps(report["models"][f"K{k}"]["p2"]), report["models"][f"K{k}"]["shares"], flush=True)
-        a.out.parent.mkdir(parents=True, exist_ok=True)
-        a.out.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")      # 중간 저장
-
+        print(name, k, json.dumps(report["models"][f"K{k}"]["p2"]), report["models"][f"K{k}"]["shares"], flush=True)
+        save()
     # 비교 기준: 1단계 규칙 배정 페르소나별 모형 (검증 고객은 자기 규칙 페르소나 모형으로 예측)
     personas = sorted(set(fit_rule))
     rows_p = np.asarray(fit_rule)[gf]
@@ -191,13 +200,10 @@ def main():
         onehot[i, personas.index(p)] = 1
     report["rule_personas"] = {"personas": personas, "shares": dict(Counter(fit_rule)),
                                "p2": predictive(betas_r, onehot, None, (X2, y2, g2), ne, use_posterior=False)}
-    print("rule", json.dumps(report["rule_personas"]["p2"]), flush=True)
-    best_k = min(KS, key=lambda k: report["models"][f"K{k}"]["p2"]["logloss"])
-    report["selected_K_by_p2_logloss"] = best_k
+    report["selected_K_by_p2_logloss"] = min(KS, key=lambda k: report["models"][f"K{k}"]["p2"]["logloss"])
     report["selected_K_by_bic"] = min(KS, key=lambda k: report["models"][f"K{k}"]["bic"])
-    a.out.parent.mkdir(parents=True, exist_ok=True)
-    a.out.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
-    print("selected", best_k, "bic", report["selected_K_by_bic"])
+    print(name, "rule", json.dumps(report["rule_personas"]["p2"]), "selected", report["selected_K_by_p2_logloss"], flush=True)
+    return report
 
 
 if __name__ == "__main__":

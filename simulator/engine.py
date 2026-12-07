@@ -32,20 +32,34 @@ def assign_preference_classes(customers, config):
     classes = config.get("preference_classes")
     if not classes:
         return customers
-    shares = np.array([c["share"] for c in classes], float)
-    shares /= shares.sum()
     for cust in customers:
+        # 출처별 클래스(source 필드)가 있으면 고객 데이터셋의 클래스 안에서만 뽑는다 (#103 리뷰 1)
+        src = customer_source(cust)
+        pool = [c for c in classes if c.get("source") in (None, src)] or classes
+        shares = np.array([c["share"] for c in pool], float)
+        shares /= shares.sum()
         rng = np.random.default_rng(derived_seed(config["pilot"]["seed"], "preference_class", cust["customer_id"]))
-        c = classes[int(rng.choice(len(classes), p=shares))]
+        c = pool[int(rng.choice(len(pool), p=shares))]
         cust.update(preference_class=c["id"], preference_weights=dict(c["weights"]),
                     preference_strength=float(c["strength"]))
     return customers
 
 
+def customer_source(customer):
+    """고객의 데이터셋 (실제 이력 'hm:123' 또는 초기 이력 상품 키 'hm:…'). 모르면 None."""
+    real = customer.get("real_customer")
+    if real:
+        return real.split(":", 1)[0]
+    keys = customer.get("initial_purchase_keys") or []
+    return keys[0].split(":", 1)[0] if keys and ":" in str(keys[0]) else None
+
+
 def effective_preferences(customer, spec):
-    """(선호 가중치, 클릭 확률에 넘길 페르소나 spec). 고객에게 선호 클래스가 있으면 그 가중치 · 강도를 쓴다."""
+    """(선호 가중치, 클릭 확률에 넘길 페르소나 spec). 고객에게 선호 클래스가 있으면 그 가중치 · 강도를 쓴다.
+    페르소나에 출처별 가중치(preference_weights_by_source)가 있으면 고객 데이터셋의 값을 쓴다."""
     if "preference_weights" not in customer:
-        return spec["preference_weights"], spec
+        by_src = spec.get("preference_weights_by_source") or {}
+        return by_src.get(customer_source(customer), spec["preference_weights"]), spec
     spec = dict(spec)
     spec["behavior_overrides"] = {**spec.get("behavior_overrides", {}),
                                   "click_preference_strength": customer["preference_strength"]}

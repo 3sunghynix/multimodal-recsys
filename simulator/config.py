@@ -53,6 +53,9 @@ def load_config(path):
         if name not in by_id or not by_id[name]["pilot_enabled"]:
             raise ValueError(f"Inactive or unknown persona: {name}")
         p = by_id[name]
+        for src_w in (p.get("preference_weights_by_source") or {}).values():   # 보정본: 출처별 가중치
+            if not set(src_w) <= FEATURES or not math.isclose(sum(src_w.values()), 1.0, abs_tol=1e-6):
+                raise ValueError(f"preference_weights_by_source must use known features and sum to 1: {name}")
         weights = p["preference_weights"]
         if not set(weights) <= FEATURES or not set(p["required_features"]) <= set(weights):
             raise ValueError(f"Unsupported or missing features for {name}; deferred personas cannot run yet")

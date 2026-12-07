@@ -40,7 +40,8 @@ from .persona_backtest import (METRICS, NEGATIVES, POOL, _catalog, _source_data,
 from .real_compare import auc, mean_ci
 
 FIT_FEATURES = ("popularity_affinity", "familiarity_affinity", "category_affinity", "repurchase_affinity",
-                "brand_affinity", "novelty_affinity", "price_fit")
+                "brand_affinity", "novelty_affinity", "price_fit", "price_affinity")
+# price_affinity(예산 대비 쌀수록 1)는 가성비의 가격 민감도를 표현할 유일한 특성이라 다시 넣는다 (#103 리뷰 2)
 PRIORITY = ("practical", "brand_loyal", "value_seeker", "careful_explorer", "trendsetter")
 UNIDENTIFIABLE = ("impulse_buyer", "window_shopper")          # 구매 기록만으로 배정 불가
 TOP, BOTTOM = 0.75, 0.25
@@ -146,6 +147,15 @@ def profile(history: pd.DataFrame, cid: str, budget_quantile: float = 0.75) -> d
 
 # ---------------------------------------------------------------- 실제 고객 이력으로 가상 고객 (pilot.customer_source: real_profiles)
 
+def largest_remainder(total: int, weights: dict) -> dict:
+    """비율대로 정수 배분, 합이 정확히 total (engine.make_customers와 같은 최대 나머지 방식). #103 리뷰 3: round()는 14 → 15명."""
+    wsum = sum(weights.values())
+    counts = {p: int(total * w / wsum) for p, w in weights.items()}
+    for p in sorted(counts, key=lambda p: (-(total * weights[p] / wsum - counts[p]), p))[:total - sum(counts.values())]:
+        counts[p] += 1
+    return counts
+
+
 def make_real_customers(data, config, count=None):
     """train 구매 3건 이상 실제 고객을 4-1 규칙으로 배정하고, 페르소나마다 sampling_weight 비율만큼 표본을 뽑아
     engine.make_customers와 같은 모양의 고객을 만든다. 충동구매 · 눈팅형은 구매 기록으로 배정할 수 없어 전체 고객에서 뽑는다.
@@ -156,8 +166,8 @@ def make_real_customers(data, config, count=None):
     specs = {p["id"]: p for p in config["personas"]}
     active = pilot["active_personas"]
     total = pilot.get("planned_customers", 700)
-    wsum = sum(specs[p]["sampling_weight"] for p in active)
-    counts = {p: count if count is not None else int(round(total * specs[p]["sampling_weight"] / wsum)) for p in active}
+    counts = ({p: count for p in active} if count is not None
+              else largest_remainder(total, {p: specs[p]["sampling_weight"] for p in active}))
     items = data.items.set_index("item_key", drop=False)
     pos = data.positive.merge(items[["category", "brand_norm", "price"]], left_on="item_key", right_index=True)
     pos = pos.sort_values("ts")
@@ -166,13 +176,14 @@ def make_real_customers(data, config, count=None):
     pool_ids = sorted(n[n >= MIN_P0].index)
     groups = dict(tuple(pos[pos.cid.isin(pool_ids)].groupby("cid")))
     assigned = {}
-    for src in sorted(pos.source.unique()):
+    for src in sorted(pos.source.unique()) if not config.get("preference_classes") else []:
         ids = [c for c in pool_ids if c.startswith(src + ":")]
         if not ids:
             continue
         prod = items[items.source == src]
         cat_median = prod.groupby("category").price.median().to_dict()
-        pop = dict(zip(prod.item_key, prod.popularity_affinity))
+        # 인기 = train 구매 수 백분위 — 보정 때 배정(prepare_source → persona_backtest._catalog)과 같은 정의
+        pop = dict(zip(prod.item_key, prod.positive_train_count.rank(pct=True)))
         m = pd.DataFrame({c: customer_metrics(groups[c], pop, cat_median) for c in ids}).T.astype(float)
         assigned.update(assign_rules(m, has_brands=prod.brand_norm.nunique() > 1).to_dict())
     customers, skipped = [], []
@@ -281,6 +292,17 @@ def evaluate(S, src, old_cfg, new_cfg, max_customers, rng) -> dict:
     pop2 = prod2.positive_train_count.to_numpy(float) + 1.0
     pop2 /= pop2.sum()
     res = {k: defaultdict(list) for k in ("uniform", "popular")}
+    by_src = new_cfg["calibration"].get("by_source", {}).get(src)
+
+    def variants(p, r):
+        """(라벨, 가중치를 가진 페르소나 dict). by_source = 이 출처만으로 맞춘 값 (#103 리뷰 1),
+        overall = 페르소나 구분 없이 이 출처 전체로 맞춘 값 (리뷰 2 — 페르소나별 가중치가 실제로 돕는지 보는 기준선)."""
+        out = [("old_random", old[r]), ("old_assigned", old[p]), ("calibrated_assigned", new[p])]
+        if by_src:
+            w = by_src["personas"].get(p) or by_src["overall"]
+            out += [("calibrated_by_source", {**new[p], "preference_weights": w["weights"]}),
+                    ("overall_by_source", {**new[p], "preference_weights": by_src["overall"]["weights"]})]
+        return out
     groups = []
     real_m, sim_m = defaultdict(list), defaultdict(lambda: defaultdict(list))
     for u in users:
@@ -296,7 +318,7 @@ def evaluate(S, src, old_cfg, new_cfg, max_customers, rng) -> dict:
             return np.array([sum(wt * item_features(c, by2[k], by2)[n] for n, wt in w.items()) for k in keys])
         for kind, prob in (("uniform", None), ("popular", pop2)):
             neg = [k for k in rng.choice(keys2, NEGATIVES * 2, replace=False, p=prob) if k not in set(pos)][:NEGATIVES]
-            for label, persona in (("old_assigned", old[p]), ("calibrated_assigned", new[p]), ("old_random", old[r])):
+            for label, persona in variants(p, r):
                 res[kind][label].append(auc(scores(persona, pos), scores(persona, neg)))
         med = float(hist.price.median())
         base_c = profile(hist, f"{src}:{u}")
@@ -304,7 +326,7 @@ def evaluate(S, src, old_cfg, new_cfg, max_customers, rng) -> dict:
             for mname, v in item_metrics(base_c, by2[k], by2, med).items():
                 real_m[mname].append(v)
         pool = list(rng.choice(keys2, POOL, replace=False, p=pop2))
-        for label, persona in (("old_random", old[r]), ("old_assigned", old[p]), ("calibrated_assigned", new[p])):
+        for label, persona in variants(p, r):
             c = profile(hist, f"{src}:{u}", persona["budget_quantile"])
             for k in sim_pick(c, persona, pool, len(pos), by2, new_cfg, rng):
                 for mname, v in item_metrics(base_c, by2[k], by2, med).items():
@@ -318,15 +340,21 @@ def evaluate(S, src, old_cfg, new_cfg, max_customers, rng) -> dict:
         pred[kind] = {**{k: mean_ci(v) for k, v in r.items()},
                       "calibrated_minus_old_assigned": paired_diff(r["calibrated_assigned"], r["old_assigned"]),
                       "calibrated_minus_old_random": paired_diff(r["calibrated_assigned"], r["old_random"]),
+                      **({"by_source_minus_overall_by_source": paired_diff(r["calibrated_by_source"], r["overall_by_source"]),
+                          "by_source_minus_old_assigned": paired_diff(r["calibrated_by_source"], r["old_assigned"])}
+                         if by_src else {}),
                       "by_persona": {p: {"customers": groups.count(p),
                                          "old": mean([a for a, g in zip(r["old_assigned"], groups) if g == p]),
+                                         **({"by_source": mean([a for a, g in zip(r["calibrated_by_source"], groups) if g == p]),
+                                             "overall_by_source": mean([a for a, g in zip(r["overall_by_source"], groups)
+                                                                         if g == p])} if by_src else {}),
                                          "calibrated": mean([a for a, g in zip(r["calibrated_assigned"], groups)
                                                              if g == p])} for p in sorted(set(groups))}}
     dist = {}
     for mname in METRICS:
         real = [x for x in real_m[mname] if np.isfinite(x)]
         e = {"real": mean(real)}
-        for label in ("old_random", "old_assigned", "calibrated_assigned"):
+        for label in sim_m:
             s = [x for x in sim_m[label][mname] if np.isfinite(x)]
             e[label] = mean(s)
             e[f"abs_gap_{label}"] = round(abs(mean(s) - mean(real)), 4) if s and real else None
@@ -353,10 +381,12 @@ def main():
     rng = np.random.default_rng(a.seed)
 
     prepared, rows, report = {}, defaultdict(lambda: ([], [])), {"sources": {}}
+    per_source = {}
     for src in ("hm", "amazon"):
         S = prepare_source(items, events, src)
         prepared[src] = S
         r, n = fit_source(S, a.fit_customers, rng)
+        per_source[src] = r
         for p, (X, y) in r.items():
             rows[p][0].extend(X)
             rows[p][1].extend(y)
@@ -373,13 +403,30 @@ def main():
     ally = np.asarray([v for _, y in rows.values() for v in y])
     overall = fit_weights(allX, ally)
     overall["rows"] = len(ally)
+    # 출처별로 따로 (#103 리뷰 1: 합치면 Amazon이 H&M 재구매 성향을 물려받는다). 표본 300행 미만 페르소나는 출처 전체 값
+    by_source = {}
+    for src, r in per_source.items():
+        sx = np.asarray([x for X, _ in r.values() for x in X], float)
+        sy = np.asarray([v for _, y in r.values() for v in y])
+        ov = fit_weights(sx, sy)
+        ov["rows"] = len(sy)
+        ps = {}
+        for p, (X, y) in r.items():
+            if len(y) >= 300 and sum(y) >= 30:
+                ps[p] = fit_weights(np.asarray(X, float), np.asarray(y))
+                ps[p]["rows"] = len(y)
+        by_source[src] = {"overall": ov, "personas": ps}
     shares = {s: report["sources"][s]["assigned_share"] for s in prepared}
     new_cfg = build_config(base, fitted, overall, shares, {"seed": a.seed, "fit_customers_per_source": a.fit_customers,
-                                                           "negatives": NEGATIVES})
+                                                           "negatives": NEGATIVES, "by_source": by_source})
+    for p in new_cfg["personas"]:
+        p["preference_weights_by_source"] = {src: (b["personas"].get(p["id"]) or b["overall"])["weights"]
+                                             for src, b in by_source.items()}
     a.out_config.write_text(yaml.safe_dump(new_cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
     load_config(a.out_config)                                                  # 형식 검증
     report["fitted"] = fitted
     report["overall"] = overall
+    report["by_source"] = by_source
     report["evaluation"] = {src: evaluate(S, src, base, new_cfg, a.eval_customers, rng)
                             for src, S in prepared.items()}
     a.out_report.parent.mkdir(parents=True, exist_ok=True)

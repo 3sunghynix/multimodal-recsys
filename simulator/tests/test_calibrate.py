@@ -50,6 +50,7 @@ def test_assign_rules_priority_and_fallback():
 
 
 def test_fit_weights_recovers_positive_direction_and_ignores_controls():
+    pytest.importorskip("sklearn")
     rng = np.random.default_rng(0)
     n = 4000
     X = rng.random((n, len(FIT_FEATURES)))
@@ -65,6 +66,7 @@ def test_fit_weights_recovers_positive_direction_and_ignores_controls():
 
 
 def test_fit_weights_constant_feature_gets_zero():
+    pytest.importorskip("sklearn")
     rng = np.random.default_rng(1)
     X = rng.random((500, len(FIT_FEATURES)))
     X[:, 4] = 1.0                                                          # brand 상수 (H&M)
@@ -98,3 +100,10 @@ def test_preference_classes_assigned_by_share_and_used_for_scoring():
     assert s["behavior_overrides"]["click_preference_strength"] == cs[0]["preference_strength"]
     assert effective_preferences({"customer_id": "x"}, spec) == (spec["preference_weights"], spec)   # 기존 설정 그대로
     assert assign_preference_classes([{"customer_id": "x"}], {"pilot": {"seed": 1}}) == [{"customer_id": "x"}]
+
+
+def test_largest_remainder_sums_exactly():
+    from simulator.calibrate import largest_remainder
+    w = {"a": 0.21, "b": 0.19, "c": 0.15, "d": 0.15, "e": 0.12, "f": 0.1, "g": 0.08}
+    for total in (14, 101, 700, 10000):
+        assert sum(largest_remainder(total, w).values()) == total            # round() 방식은 14 → 15, 101 → 100

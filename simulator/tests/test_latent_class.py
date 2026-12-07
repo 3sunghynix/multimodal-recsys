@@ -1,5 +1,6 @@
 """잠재 클래스 로지스틱 (simulator.latent_class) — 합성 데이터에서 유형 비율 · 계수 복원."""
 import numpy as np
+import pytest
 
 from simulator.latent_class import em, posterior
 
@@ -14,6 +15,7 @@ def _synthetic(rng, n=600, rows=60):
 
 
 def test_em_recovers_two_class_shares():
+    pytest.importorskip("sklearn")
     rng = np.random.default_rng(0)
     X, y, g, n, true = _synthetic(rng)
     betas, pi, resp, _ = em(X, y, g, n, 2, np.random.default_rng(1))

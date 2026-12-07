@@ -20,7 +20,7 @@ from .calibrate import FIT_FEATURES
 from .config import load_config
 
 
-def preference_classes(model: dict) -> list[dict]:
+def preference_classes(model: dict, source: str | None = None) -> list[dict]:
     out = []
     for i, (coef, share) in enumerate(zip(model["coefficients"], model["shares"])):
         pos = {f: max(0.0, float(coef[f])) for f in FIT_FEATURES}
@@ -28,19 +28,25 @@ def preference_classes(model: dict) -> list[dict]:
         w = {f: round(v / total, 4) for f, v in pos.items() if v > 0}
         top = max(w, key=w.get)
         w[top] = round(w[top] + 1 - sum(w.values()), 4)                    # 반올림 후 합 1
-        out.append({"id": f"class_{i}", "share": round(float(share), 4), "weights": w, "strength": round(total, 3),
+        out.append({"id": f"{source}_class_{i}" if source else f"class_{i}", **({"source": source} if source else {}),
+                    "share": round(float(share), 4), "weights": w, "strength": round(total, 3),
                     "coefficients": {f: coef[f] for f in FIT_FEATURES}})
     return out
 
 
 def build(cfg: dict, latent: dict, k: int | None = None) -> dict:
-    k = k or latent["selected_K_by_p2_logloss"]
+    """latent: latent_class.py 결과. by_source가 출처별이면 출처마다 클래스를 따로 넣는다 (#103 리뷰 1)."""
+    groups = latent.get("by_source") or {"pooled": latent}
     c = copy.deepcopy(cfg)
     c["status"] = "calibrated_final_latent_preferences_retailrocket_behavior"
-    c["preference_classes"] = preference_classes(latent["models"][f"K{k}"])
+    c["preference_classes"], chosen = [], {}
+    for src, g in groups.items():
+        kk = k or g["selected_K_by_p2_logloss"]
+        chosen[src] = kk
+        c["preference_classes"] += preference_classes(g["models"][f"K{kk}"], None if src == "pooled" else src)
     c["calibration"]["structure"] = {
         "decision": "시뮬레이터_보정결과.md 9절 제안 1 — 선호는 잠재 클래스, 행동량은 페르소나 (2026-12-07)",
-        "preference": f"latent class logit K={k} (selected by P2 log loss, prespecified)",
+        "preference": f"latent class logit per source K={chosen} (selected by P2 log loss, prespecified)",
         "behavior": "persona behavior_overrides from RetailRocket (A1 assign / A2 estimate)",
         "persona_shares": "not estimable; existing sampling_weight kept (estimated: false)",
         "independence_assumption": "preference class sampled independently of persona"}
