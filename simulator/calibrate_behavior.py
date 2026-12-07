@@ -101,12 +101,13 @@ def visitor_metrics(e: pd.DataFrame, pairs: pd.DataFrame) -> pd.DataFrame:
     t["pop"] = t.itemid.map(pop_pct).fillna(0)
     tv = t.groupby("visitorid")
     v["first_session_buy_share"] = tv.same_session.mean()
-    v["deliberate_share"] = tv.apply(lambda d: ((d.sessions_to_buy >= 1) | (d.hours >= 24)).mean())
+    t["deliberate"] = (t.sessions_to_buy >= 1) | (t.hours >= 24)
+    v["deliberate_share"] = t.groupby("visitorid").deliberate.mean()
     v["breadth"] = tv.breadth.mean()
-    rep = tx.groupby("visitorid").apply(
-        lambda d: np.nan if len(d) < 2 else 1 - d.drop_duplicates("category").shape[0] / len(d)
-        if d.category.notna().all() else 1 - d.itemid.nunique() / len(d))
-    v["repeat_share"] = rep
+    g = tx.groupby("visitorid")                      # 벡터화 (REES46 규모): 구매 2건 이상만, 카테고리를 모르면 상품 기준
+    n, ucat, uitem, known = g.size(), g.category.nunique(), g.itemid.nunique(), g.category.count()
+    rep = pd.Series(np.where(known == n, 1 - ucat / n, 1 - uitem / n), index=n.index)
+    v["repeat_share"] = rep.where(n >= 2)
     seen_pop = views.assign(p=views.itemid.map(pop_pct)).groupby("visitorid").p.mean()
     v["pop_pct"] = tv["pop"].mean().reindex(v.index).fillna(seen_pop)
     return v
