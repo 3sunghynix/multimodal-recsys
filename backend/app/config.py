@@ -36,6 +36,10 @@ class Settings(BaseSettings):
     # 검색어 인코딩(MiniLM · SigLIP 텍스트)의 torch 스레드 수. 기본(코어 수 8)이면 가끔 수백 ms씩 튄다
     # (실측 SigLIP p95: 8스레드 480ms → 4스레드 76ms, p50은 비슷). 0이면 torch 기본값.
     torch_threads: int = 4
+    # 보너스 과제 3 — ONNX 텍스트 인코더. 경로가 있고 파일이 존재하면 PyTorch 대신 ONNX Runtime 로 뜬다
+    # (API 동일, 수치 동등성 abs diff < 1e-3). CPU 2~3x 가속. 파일 없거나 로드 실패면 PyTorch 폴백.
+    # 변환: docker compose exec api python -m scripts.export_text_onnx --out /data/models/minilm.onnx
+    text_encoder_onnx_path: str = ""
 
     # Feature Store (명세 4.4). docker-compose 에서 "redis://redis:6379/0" 로 덮어쓴다.
     # 비어 있으면 feature_store 가 전체 no-op 로 돌아 서버는 계속 뜸 (로컬 pytest 등).
