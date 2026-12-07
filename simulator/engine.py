@@ -26,7 +26,38 @@ def customer_category_plan(data, minimum):
     return setup, categories
 
 
+def assign_preference_classes(customers, config):
+    """보정본(시뮬레이터_보정결과.md 9절 제안 1): 선호는 잠재 클래스 비율로 고객마다 뽑고, 페르소나는 행동량에만 쓴다.
+    config에 preference_classes가 없으면 아무것도 하지 않는다 (기존 설정 그대로). 페르소나와 독립으로 뽑는다(가정)."""
+    classes = config.get("preference_classes")
+    if not classes:
+        return customers
+    shares = np.array([c["share"] for c in classes], float)
+    shares /= shares.sum()
+    for cust in customers:
+        rng = np.random.default_rng(derived_seed(config["pilot"]["seed"], "preference_class", cust["customer_id"]))
+        c = classes[int(rng.choice(len(classes), p=shares))]
+        cust.update(preference_class=c["id"], preference_weights=dict(c["weights"]),
+                    preference_strength=float(c["strength"]))
+    return customers
+
+
+def effective_preferences(customer, spec):
+    """(선호 가중치, 클릭 확률에 넘길 페르소나 spec). 고객에게 선호 클래스가 있으면 그 가중치 · 강도를 쓴다."""
+    if "preference_weights" not in customer:
+        return spec["preference_weights"], spec
+    spec = dict(spec)
+    spec["behavior_overrides"] = {**spec.get("behavior_overrides", {}),
+                                  "click_preference_strength": customer["preference_strength"]}
+    return customer["preference_weights"], spec
+
+
 def make_customers(data, config, count=None, history_size=10):
+    customers, skipped = _make_customers(data, config, count, history_size)
+    return assign_preference_classes(customers, config), skipped
+
+
+def _make_customers(data, config, count=None, history_size=10):
     if config["pilot"].get("customer_source") == "real_profiles":
         from .calibrate import make_real_customers         # 실제 고객 이력 표본 (시뮬레이터_보정계획.md 6절)
         return make_real_customers(data, config, count)
@@ -215,9 +246,10 @@ def simulate(customers, responses, data, config, run_id):
         for rank, key in enumerate(keys, start=1):
             item = products[key]
             f = item_features(customer, item, products)
-            score = sum(w * f[name] for name, w in personas[customer["persona"]]["preference_weights"].items())
+            weights, spec = effective_preferences(customer, personas[customer["persona"]])
+            score = sum(w * f[name] for name, w in weights.items())
             overrides = personas[customer["persona"]].get("behavior_overrides", {})
-            probs = {"click": click_probability(score, config, personas[customer["persona"]]),
+            probs = {"click": click_probability(score, config, spec),
                      "add_to_cart": overrides.get("cart_probability", config["behavior"]["add_to_cart"]["probability"]),
                      "purchase": overrides.get("purchase_probability", config["behavior"]["purchase"]["probability"])}
             draws = {a: float(np.random.default_rng(derived_seed(config["pilot"]["seed"], "behavior", cid, "s0000", rank, a)).random()) for a in probs}

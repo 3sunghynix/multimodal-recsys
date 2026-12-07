@@ -178,7 +178,9 @@ def make_real_customers(data, config, count=None):
     customers, skipped = [], []
     rng = np.random.default_rng(derived_seed(seed, "real_profiles", "sample"))
     for persona in active:
-        cands = sorted(pool_ids) if persona in UNIDENTIFIABLE else sorted(c for c, p in assigned.items() if p == persona)
+        # 선호 클래스 구조(preference_classes)에서는 페르소나가 행동량만 정하므로 전체 고객에서 뽑는다 (보정결과 9절 제안 1)
+        whole = persona in UNIDENTIFIABLE or bool(config.get("preference_classes"))
+        cands = sorted(pool_ids) if whole else sorted(c for c, p in assigned.items() if p == persona)
         k = min(counts[persona], len(cands))
         if k < counts[persona]:
             skipped.append({"persona": persona, "requested": counts[persona], "available": len(cands),

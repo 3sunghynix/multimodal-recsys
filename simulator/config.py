@@ -58,6 +58,11 @@ def load_config(path):
             raise ValueError(f"Unsupported or missing features for {name}; deferred personas cannot run yet")
         if not math.isclose(sum(probability(w, name) for w in weights.values()), 1.0, abs_tol=1e-9):
             raise ValueError(f"Preference weights must sum to 1: {name}")
+    for c in config.get("preference_classes") or []:                 # 보정본: 잠재 클래스 선호 (engine.assign_preference_classes)
+        if not set(c["weights"]) <= FEATURES or not math.isclose(sum(c["weights"].values()), 1.0, abs_tol=1e-6):
+            raise ValueError(f"preference class {c.get('id')}: weights must use known features and sum to 1")
+        if not (math.isfinite(c["share"]) and c["share"] >= 0 and math.isfinite(c["strength"]) and c["strength"] >= 0):
+            raise ValueError(f"preference class {c.get('id')}: share and strength must be finite and nonnegative")
     if sum(by_id[name]["sampling_weight"] for name in active) <= 0:
         raise ValueError("Active persona sampling weights must have a positive sum")
     if type(pilot.get("planned_customers")) is not int or pilot["planned_customers"] <= 0:

@@ -82,3 +82,19 @@ def test_coefficient_strength_and_persona_override():
     strong = {"behavior_overrides": {"click_preference_strength": 8.0}}
     assert click_probability(0.75, cfg, strong) > click_probability(0.75, cfg)       # 강도가 크면 선호 차이가 커짐
     assert click_probability(0.5, cfg, strong) == pytest.approx(0.04)               # 점수 0.5에서는 기준 확률
+
+
+def test_preference_classes_assigned_by_share_and_used_for_scoring():
+    from simulator.engine import assign_preference_classes, effective_preferences
+    cfg = {"pilot": {"seed": 1}, "preference_classes": [
+        {"id": "a", "share": 0.8, "weights": {"popularity_affinity": 1.0}, "strength": 9.0},
+        {"id": "b", "share": 0.2, "weights": {"repurchase_affinity": 1.0}, "strength": 3.0}]}
+    cs = assign_preference_classes([{"customer_id": f"c{i}"} for i in range(2000)], cfg)
+    share_a = sum(c["preference_class"] == "a" for c in cs) / len(cs)
+    assert 0.76 < share_a < 0.84
+    spec = {"preference_weights": {"price_fit": 1.0}, "behavior_overrides": {"cart_probability": 0.1}}
+    w, s = effective_preferences(cs[0], spec)
+    assert w == cs[0]["preference_weights"] and s["behavior_overrides"]["cart_probability"] == 0.1
+    assert s["behavior_overrides"]["click_preference_strength"] == cs[0]["preference_strength"]
+    assert effective_preferences({"customer_id": "x"}, spec) == (spec["preference_weights"], spec)   # 기존 설정 그대로
+    assert assign_preference_classes([{"customer_id": "x"}], {"pilot": {"seed": 1}}) == [{"customer_id": "x"}]
