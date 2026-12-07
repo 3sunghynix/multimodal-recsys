@@ -27,6 +27,9 @@ def customer_category_plan(data, minimum):
 
 
 def make_customers(data, config, count=None, history_size=10):
+    if config["pilot"].get("customer_source") == "real_profiles":
+        from .calibrate import make_real_customers         # 실제 고객 이력 표본 (시뮬레이터_보정계획.md 6절)
+        return make_real_customers(data, config, count)
     if type(history_size) is not int or not 3 <= history_size <= 50:
         raise ValueError("history_size must be 3..50 (local pilot proposal)")
     if count is not None and (type(count) is not int or count <= 0):
@@ -93,11 +96,13 @@ def make_customers(data, config, count=None, history_size=10):
             weights = features["price_affinity"]["budget_sampling_weights"]
             q = float(specs[persona].get("budget_quantile", rng.choice(quantiles, p=weights)))
             budget = float(pool.price.quantile(q))
+            reference_price = float(pool.price.median())
             customers.append({"customer_id": cid, "source": "sim", "persona": persona,
                               "preferred_category": category, "category_sampling_probability": float(probabilities[plan.index(selection)]),
                               "category_sampling_rule": category_rule,
                               "preferred_brands": chosen,
-                              "budget": budget, "budget_quantile": q, "initial_purchase_keys": history,
+                              "budget": budget, "budget_quantile": q, "reference_price": reference_price,
+                              "initial_purchase_keys": history,
                               "setup_seed": derived_seed(seed, "customer", cid), "setup_kind": "synthetic_train_only"})
     return customers, skipped
 
@@ -113,7 +118,16 @@ def item_features(customer, item, item_by_key):
         "popularity_affinity": float(item.get("popularity_affinity", 0.5)),
         "category_affinity": float(item["category"] == customer.get("preferred_category")),
         "familiarity_affinity": float(item["category"] in {item_by_key[k]["category"] for k in history}),
+        "price_fit": price_fit(item["price"], customer.get("reference_price") or customer["budget"]),
     }
+
+
+def price_fit(price, reference):
+    """평소 가격대 적합도 exp(−|log(가격 / 기준 가격)|) ∈ (0, 1]. 기준 = 고객 중앙 구매 가격 (없으면 예산).
+    기존 price_affinity(쌀수록 1)는 H&M 실제 이후 구매에서 반대 방향이라 보정본은 이 값을 쓴다 (시뮬레이터_보정계획.md)."""
+    if not price or not reference or price <= 0 or reference <= 0:
+        return 0.5
+    return float(math.exp(-abs(math.log(price / reference))))
 
 
 def click_probability(score, config, persona=None):

@@ -5,7 +5,7 @@ import math
 import yaml
 
 
-FEATURES = {"brand_affinity", "price_affinity", "novelty_affinity", "repurchase_affinity", "category_affinity", "familiarity_affinity", "popularity_affinity"}
+FEATURES = {"brand_affinity", "price_affinity", "novelty_affinity", "repurchase_affinity", "category_affinity", "familiarity_affinity", "popularity_affinity", "price_fit"}
 
 
 def probability(value, name):
