@@ -30,7 +30,16 @@
      ],
      "p2": {
       "logloss": 0.19452,
-      "auc": 0.8234
+      "auc": 0.8234,
+      "customer_logloss": 0.18686,
+      "customer_logloss_se": 0.00298,
+      "minus_K1": {
+       "mean": 0.0,
+       "ci95": [
+        0.0,
+        0.0
+       ]
+      }
      },
      "rule_by_class": {
       "careful_explorer": {
@@ -83,7 +92,16 @@
      ],
      "p2": {
       "logloss": 0.19662,
-      "auc": 0.8239
+      "auc": 0.8239,
+      "customer_logloss": 0.18907,
+      "customer_logloss_se": 0.003,
+      "minus_K1": {
+       "mean": 0.002204,
+       "ci95": [
+        0.00107,
+        0.003223
+       ]
+      }
      },
      "rule_by_class": {
       "careful_explorer": {
@@ -153,7 +171,16 @@
      ],
      "p2": {
       "logloss": 0.19454,
-      "auc": 0.8284
+      "auc": 0.8284,
+      "customer_logloss": 0.1871,
+      "customer_logloss_se": 0.00298,
+      "minus_K1": {
+       "mean": 0.000235,
+       "ci95": [
+        -0.00122,
+        0.001556
+       ]
+      }
      },
      "rule_by_class": {
       "careful_explorer": {
@@ -240,7 +267,16 @@
      ],
      "p2": {
       "logloss": 0.19495,
-      "auc": 0.8281
+      "auc": 0.8281,
+      "customer_logloss": 0.18744,
+      "customer_logloss_se": 0.00301,
+      "minus_K1": {
+       "mean": 0.000583,
+       "ci95": [
+        -0.000895,
+        0.002027
+       ]
+      }
      },
      "rule_by_class": {
       "careful_explorer": {
@@ -344,7 +380,16 @@
      ],
      "p2": {
       "logloss": 0.19567,
-      "auc": 0.8284
+      "auc": 0.8284,
+      "customer_logloss": 0.18806,
+      "customer_logloss_se": 0.00306,
+      "minus_K1": {
+       "mean": 0.001195,
+       "ci95": [
+        -0.000443,
+        0.00277
+       ]
+      }
      },
      "rule_by_class": {
       "careful_explorer": {
@@ -393,9 +438,17 @@
     },
     "p2": {
      "logloss": 0.19414,
-     "auc": 0.8235
+     "auc": 0.8235,
+     "minus_K1": {
+      "mean": -0.00029,
+      "ci95": [
+       -0.000574,
+       -1.7e-05
+      ]
+     }
     }
    },
+   "selected_K_1se": 1,
    "selected_K_by_p2_logloss": 1,
    "selected_K_by_bic": 5
   },
@@ -427,7 +480,16 @@
      ],
      "p2": {
       "logloss": 0.24173,
-      "auc": 0.7456
+      "auc": 0.7456,
+      "customer_logloss": 0.23257,
+      "customer_logloss_se": 0.00297,
+      "minus_K1": {
+       "mean": 0.0,
+       "ci95": [
+        0.0,
+        0.0
+       ]
+      }
      },
      "rule_by_class": {
       "brand_loyal": {
@@ -483,7 +545,16 @@
      ],
      "p2": {
       "logloss": 0.24159,
-      "auc": 0.7445
+      "auc": 0.7445,
+      "customer_logloss": 0.23306,
+      "customer_logloss_se": 0.00291,
+      "minus_K1": {
+       "mean": 0.000488,
+       "ci95": [
+        -0.000823,
+        0.001812
+       ]
+      }
      },
      "rule_by_class": {
       "brand_loyal": {
@@ -557,7 +628,16 @@
      ],
      "p2": {
       "logloss": 0.24145,
-      "auc": 0.7461
+      "auc": 0.7461,
+      "customer_logloss": 0.23288,
+      "customer_logloss_se": 0.00292,
+      "minus_K1": {
+       "mean": 0.000311,
+       "ci95": [
+        -0.001011,
+        0.001683
+       ]
+      }
      },
      "rule_by_class": {
       "brand_loyal": {
@@ -649,7 +729,16 @@
      ],
      "p2": {
       "logloss": 0.2414,
-      "auc": 0.7459
+      "auc": 0.7459,
+      "customer_logloss": 0.23282,
+      "customer_logloss_se": 0.00293,
+      "minus_K1": {
+       "mean": 0.00025,
+       "ci95": [
+        -0.001026,
+        0.001653
+       ]
+      }
      },
      "rule_by_class": {
       "brand_loyal": {
@@ -759,7 +848,16 @@
      ],
      "p2": {
       "logloss": 0.24146,
-      "auc": 0.745
+      "auc": 0.745,
+      "customer_logloss": 0.2329,
+      "customer_logloss_se": 0.00293,
+      "minus_K1": {
+       "mean": 0.000326,
+       "ci95": [
+        -0.000989,
+        0.00176
+       ]
+      }
      },
      "rule_by_class": {
       "brand_loyal": {
@@ -817,9 +915,17 @@
     },
     "p2": {
      "logloss": 0.24128,
-     "auc": 0.7455
+     "auc": 0.7455,
+     "minus_K1": {
+      "mean": -0.000289,
+      "ci95": [
+       -0.000756,
+       0.000197
+      ]
+     }
     }
    },
+   "selected_K_1se": 1,
    "selected_K_by_p2_logloss": 4,
    "selected_K_by_bic": 3
   }

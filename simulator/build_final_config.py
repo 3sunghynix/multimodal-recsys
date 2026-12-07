@@ -41,12 +41,12 @@ def build(cfg: dict, latent: dict, k: int | None = None) -> dict:
     c["status"] = "calibrated_final_latent_preferences_retailrocket_behavior"
     c["preference_classes"], chosen = [], {}
     for src, g in groups.items():
-        kk = k or g["selected_K_by_p2_logloss"]
+        kk = k or g.get("selected_K_1se") or g["selected_K_by_p2_logloss"]     # 1-SE 규칙 우선 (#103 리뷰 B)
         chosen[src] = kk
         c["preference_classes"] += preference_classes(g["models"][f"K{kk}"], None if src == "pooled" else src)
     c["calibration"]["structure"] = {
         "decision": "시뮬레이터_보정결과.md 9절 제안 1 — 선호는 잠재 클래스, 행동량은 페르소나 (2026-12-07)",
-        "preference": f"latent class logit per source K={chosen} (selected by P2 log loss, prespecified)",
+        "preference": f"latent class logit per source K={chosen} (1-SE rule on customer P2 log loss; changed from plain minimum after review B)",
         "behavior": "persona behavior_overrides from RetailRocket (A1 assign / A2 estimate)",
         "persona_shares": "not estimable; existing sampling_weight kept (estimated: false)",
         "independence_assumption": "preference class sampled independently of persona"}

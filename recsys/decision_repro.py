@@ -72,24 +72,30 @@ def mixture(config: dict):
     return out
 
 
-def expected_purchases(cust_hist: pd.DataFrame, shown: np.ndarray, items: dict, config: dict, mix) -> float:
+def expected_purchases(cust_hist: pd.DataFrame, shown: np.ndarray, items: dict, config: dict, mix) -> dict:
+    """고객 한 명 · 노출 목록 하나의 기댓값 (페르소나 × 선호 유형 비율로 섞음).
+    purchases = 기대 구매 수, clicks = 기대 클릭 수, any_click = P(클릭 1회 이상, A/B 주 지표 '클릭 고객 비율'),
+    clipped = 클릭 확률이 하한 · 상한에 걸린 노출 비율 (#103 리뷰 C)."""
     from simulator.calibrate import profile
     from simulator.engine import click_probability, item_features
-    b = config["behavior"]
-    e = 0.0
+    b, c = config["behavior"], config["behavior"]["click"]
+    out = {"purchases": 0.0, "clicks": 0.0, "any_click": 0.0, "clipped": 0.0}
     feats_by_q = {}
     for share, spec, weights, click_spec in mix:
         q = float(spec.get("budget_quantile", 0.75))
         if q not in feats_by_q:
-            c = profile(cust_hist, "u", q)
-            feats_by_q[q] = [item_features(c, items[str(j)], items) for j in shown]
+            cust = profile(cust_hist, "u", q)
+            feats_by_q[q] = [item_features(cust, items[str(j)], items) for j in shown]
         o = spec.get("behavior_overrides", {})
         cart = o.get("cart_probability", b["add_to_cart"]["probability"])
         buy = o.get("purchase_probability", b["purchase"]["probability"])
-        for f in feats_by_q[q]:
-            s = min(1.0, max(0.0, sum(w * f[n] for n, w in weights.items())))
-            e += share * click_probability(s, config, click_spec) * cart * buy
-    return e
+        ps = np.array([click_probability(min(1.0, max(0.0, sum(w * f[n] for n, w in weights.items()))), config, click_spec)
+                       for f in feats_by_q[q]])
+        out["purchases"] += share * float(ps.sum()) * cart * buy
+        out["clicks"] += share * float(ps.sum())
+        out["any_click"] += share * float(1 - np.prod(1 - ps))
+        out["clipped"] += share * float(np.mean((ps <= c["minimum_probability"] + 1e-12) | (ps >= c["maximum_probability"] - 1e-12)))
+    return out
 
 
 def evaluate(db, ix, source: str, configs: dict, max_users: int, tower_root: Path) -> dict:
@@ -134,6 +140,7 @@ def evaluate(db, ix, source: str, configs: dict, max_users: int, tower_root: Pat
     hist_by_user = dict(tuple(history.groupby("user_id")))
     mixes = {k: mixture(c) for k, c in configs.items()}
     per = {"real_hits@10": {}, "real_hit@50": {}, **{f"sim_{k}": {} for k in configs}}
+    ops = {k: {} for k in configs}                                      # 운영 지표 (#103 리뷰 C)
     for name, rec in recs.items():
         hits10, hit50 = [], []
         sims = {k: [] for k in configs}
@@ -150,7 +157,11 @@ def evaluate(db, ix, source: str, configs: dict, max_users: int, tower_root: Pat
                 sims[k].append(expected_purchases(hd, rec[r, :SHOW], items, cfg, mixes[k]))
         per["real_hits@10"][name], per["real_hit@50"][name] = np.array(hits10), np.array(hit50)
         for k in configs:
-            per[f"sim_{k}"][name] = np.array(sims[k])
+            per[f"sim_{k}"][name] = np.array([x["purchases"] for x in sims[k]])
+            ops[k][name] = {"ctr_per_impression": round(float(np.mean([x["clicks"] for x in sims[k]])) / SHOW, 5),
+                            "purchases_per_impression": round(float(np.mean([x["purchases"] for x in sims[k]])) / SHOW, 6),
+                            "click_customer_rate": round(float(np.mean([x["any_click"] for x in sims[k]])), 5),
+                            "clipped_impression_share": round(float(np.mean([x["clipped"] for x in sims[k]])), 4)}
     out = {"source": source, "p2_start": str(t2), "history_end": str(history.ts.max()), "eval_users": int(len(users)),
            "towers_trained_until": str(history.ts.max()), "leak_free": True, "means": {}, "pairs": {}}
     for metric, d in per.items():
@@ -161,6 +172,15 @@ def evaluate(db, ix, source: str, configs: dict, max_users: int, tower_root: Pat
             out["pairs"][metric][f"{a}_vs_{b}"] = {"diff": round(bt["diff"], 6), "ci95": [round(x, 6) for x in bt["ci95"]],
                                                    "rel": round(bt["rel"], 3) if bt["rel"] is not None else None,
                                                    "winner": {"A": a, "B": b, "tie": "tie"}[verdict(bt)]}
+    # A/B 필요 고객 수 (AB_분석계획.md 4절: 주 지표 = 클릭 고객 비율, 상대 MDE 10%, 검정력 80%, 양측 α 0.05)
+    from app.services.stats import sample_size_two_proportions
+    for k in configs:
+        p1 = ops[k]["popularity"]["click_customer_rate"]
+        p_ume = ops[k]["ume"]["click_customer_rate"]
+        ops[k]["required_per_group_mde10"] = sample_size_two_proportions(p1, p1 * 1.1)
+        ops[k]["required_per_group_observed_ume_vs_popularity"] = (sample_size_two_proportions(p1, p_ume)
+                                                                   if abs(p_ume - p1) > 1e-9 else None)
+    out["operations"] = ops
     real = "real_hits@10"
     out["agreement"] = {k: {pair: out["pairs"][f"sim_{k}"][pair]["winner"] == out["pairs"][real][pair]["winner"]
                             for pair in out["pairs"][real]} for k in configs}
@@ -186,7 +206,8 @@ def main():
     res = {"show": SHOW, "k_real": K_REAL, "seed": SEED}
     for src in a.sources:
         res[src] = evaluate(db, ix, src, configs, a.max_users, a.tower_root)
-        print(src, json.dumps({"means": res[src]["means"], "agreement": res[src]["agreement"]}, ensure_ascii=False), flush=True)
+        print(src, json.dumps({"means": res[src]["means"], "agreement": res[src]["agreement"],
+                               "operations": res[src]["operations"]}, ensure_ascii=False), flush=True)
         if a.out:
             a.out.write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
 

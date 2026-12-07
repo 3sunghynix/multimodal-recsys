@@ -123,10 +123,12 @@ def predictive(betas, pi_or_post, ev_p1, ev_p2, n, use_posterior=True):
         post = pi_or_post
     p = sum(post[g2, j] * _sigmoid(betas[j][0] + X2 @ betas[j][1:]) for j in range(len(betas)))
     p = np.clip(p, 1e-9, 1 - 1e-9)
-    logloss = float(-np.mean(y2 * np.log(p) + (1 - y2) * np.log(1 - p)))
+    rowll = -(y2 * np.log(p) + (1 - y2) * np.log(1 - p))
+    logloss = float(rowll.mean())
+    per_customer = np.bincount(g2, weights=rowll, minlength=n) / np.maximum(np.bincount(g2, minlength=n), 1)
     aucs = [auc(p[(g2 == i) & (y2 == 1)], p[(g2 == i) & (y2 == 0)]) for i in range(n)]
     aucs = [a for a in aucs if np.isfinite(a)]
-    return {"logloss": round(logloss, 5), "auc": round(float(np.mean(aucs)), 4)}
+    return {"logloss": round(logloss, 5), "auc": round(float(np.mean(aucs)), 4), "_per_customer": per_customer}
 
 
 def describe(beta) -> dict:
@@ -189,8 +191,8 @@ def fit_group(parts, seed, name, save) -> dict:
             "coefficients": [describe(b) for b in betas],
             "p2": predictive(betas, pi, (X1, y1, g1), (X2, y2, g2), ne),
             "rule_by_class": {r: {int(c): round(float(v), 3) for c, v in row.items()} for r, row in cross.iterrows()}}
-        print(name, k, json.dumps(report["models"][f"K{k}"]["p2"]), report["models"][f"K{k}"]["shares"], flush=True)
-        save()
+        print(name, k, {a: b for a, b in report["models"][f"K{k}"]["p2"].items() if a != "_per_customer"},
+              report["models"][f"K{k}"]["shares"], flush=True)
     # 비교 기준: 1단계 규칙 배정 페르소나별 모형 (검증 고객은 자기 규칙 페르소나 모형으로 예측)
     personas = sorted(set(fit_rule))
     rows_p = np.asarray(fit_rule)[gf]
@@ -200,9 +202,29 @@ def fit_group(parts, seed, name, save) -> dict:
         onehot[i, personas.index(p)] = 1
     report["rule_personas"] = {"personas": personas, "shares": dict(Counter(fit_rule)),
                                "p2": predictive(betas_r, onehot, None, (X2, y2, g2), ne, use_posterior=False)}
+    # 1-SE 규칙 (#103 리뷰 B): 고객 단위 로그손실의 표준오차 안이면 가장 단순한 K. 짝지은 부트스트랩으로 K − K1 구간도 낸다.
+    per = {k: report["models"][f"K{k}"]["p2"].pop("_per_customer") for k in KS}
+    per_rule = report["rule_personas"]["p2"].pop("_per_customer")
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, len(per[1]), (1000, len(per[1])))
+    for k in KS:
+        m = report["models"][f"K{k}"]["p2"]
+        m["customer_logloss"] = round(float(per[k].mean()), 5)
+        m["customer_logloss_se"] = round(float(per[k].std(ddof=1) / np.sqrt(len(per[k]))), 5)
+        d = per[k] - per[1]
+        boot = d[idx].mean(axis=1)
+        m["minus_K1"] = {"mean": round(float(d.mean()), 6), "ci95": [round(float(x), 6) for x in np.percentile(boot, [2.5, 97.5])]}
+    d = per_rule - per[1]
+    boot = d[idx].mean(axis=1)
+    report["rule_personas"]["p2"]["minus_K1"] = {"mean": round(float(d.mean()), 6),
+                                                 "ci95": [round(float(x), 6) for x in np.percentile(boot, [2.5, 97.5])]}
+    best = min(KS, key=lambda k: per[k].mean())
+    se_best = per[best].std(ddof=1) / np.sqrt(len(per[best]))
+    report["selected_K_1se"] = min(k for k in KS if per[k].mean() <= per[best].mean() + se_best)
     report["selected_K_by_p2_logloss"] = min(KS, key=lambda k: report["models"][f"K{k}"]["p2"]["logloss"])
     report["selected_K_by_bic"] = min(KS, key=lambda k: report["models"][f"K{k}"]["bic"])
-    print(name, "rule", json.dumps(report["rule_personas"]["p2"]), "selected", report["selected_K_by_p2_logloss"], flush=True)
+    print(name, "rule", json.dumps(report["rule_personas"]["p2"]), "selected", report["selected_K_by_p2_logloss"],
+          "1se", report["selected_K_1se"], flush=True)
     return report
 
 

@@ -153,6 +153,24 @@ def logloss(y, p):
     return float(-np.mean(y * np.log(p) + (1 - y) * np.log(1 - p)))
 
 
+SHRINK = {"cart_probability": ("view_pairs", 1000), "purchase_probability": ("cart_pairs", 100)}
+
+
+def shrink(group: dict, prior: dict, strength: dict = SHRINK) -> dict:
+    """경험적 베이즈 축소 (#103 리뷰 D): (k + m · 전체 확률) / (n + m). 표본이 작은 그룹일수록 전체 평균 쪽으로 당긴다.
+    m(가상 표본 수)은 장바구니 1,000 조회쌍 · 구매 100 장바구니쌍으로 고정 — B 결과로 고르지 않는다."""
+    out = {}
+    for p, r in group.items():
+        q = dict(r)
+        for key, (n_key, m) in strength.items():
+            n = r[n_key]
+            k = (r[key] or 0.0) * n
+            q[key] = (k + m * prior[key]) / (n + m)
+        q["shrunk"] = {key: m for key, (_, m) in strength.items()}
+        out[p] = q
+    return out
+
+
 def validate(pairs_b: pd.DataFrame, persona: pd.Series, group_rates: dict, overall: dict) -> dict:
     out = {}
     pb = pairs_b[pairs_b.visitorid.isin(persona.index)].copy()
@@ -184,6 +202,7 @@ def build_config(cfg: dict, group: dict, overall_buyers: dict, sessions: dict, s
         o["purchase_probability"] = round(src["purchase_probability"], 4)
         p["behavior_calibration"] = {"estimated": src is r, "filled_with": None if src is r else "retailrocket_buyers_mean",
                                      "view_pairs": src["view_pairs"], "cart_pairs": src["cart_pairs"],
+                                     "shrinkage_pseudo_counts": src.get("shrunk"),
                                      "click_base_probability": "unchanged (not estimable: no impression log)"}
     return c
 
@@ -215,8 +234,15 @@ def main():
               "excluded_share": round(1 - len(eligible) / len(v), 4), "assigned_share": shares,
               "group_rates_A": group, "overall_buyers_A": overall_buyers, "overall_eligible_A": overall_eligible,
               "all_visitors_A": rates(pairs_a), "sessions_A": sessions,
-              "validation_B": validate(pairs_b, persona, group, overall_eligible)}
-    cfg = build_config(load_config(a.config), group, overall_buyers, sessions, shares,
+              "validation_B": validate(pairs_b, persona, group, overall_eligible),
+              "group_rates_A_shrunk": (shrunk := shrink(group, overall_eligible)),
+              "validation_B_shrunk": validate(pairs_b, persona, shrunk, overall_eligible),
+              "shrink_sensitivity_B": {f"cart{mc}_purchase{mp}": {
+                  st: v["logloss_group"] for st, v in validate(
+                      pairs_b, persona, shrink(group, overall_eligible, {"cart_probability": ("view_pairs", mc),
+                                                                        "purchase_probability": ("cart_pairs", mp)}),
+                      overall_eligible).items()} for mc, mp in ((0, 0), (300, 30), (1000, 100), (3000, 300))}}
+    cfg = build_config(load_config(a.config), shrunk, overall_buyers, sessions, shares,
                        {"source": "RetailRocket events.csv (Kaggle, CC-BY-NC-SA-4.0)", "assign_end": str(cut.date()),
                         "estimate_end": str(SPLIT.date()), "same_period": a.same_period,
                         "rule": "시뮬레이터_보정계획.md 4-2"})
@@ -225,7 +251,8 @@ def main():
     a.out_report.parent.mkdir(parents=True, exist_ok=True)
     a.out_report.write_text(json.dumps(report, ensure_ascii=False, indent=1, default=float), encoding="utf-8")
     print(json.dumps({k: report[k] for k in ("eligible_A1", "excluded_share", "assigned_share", "group_rates_A",
-                                             "overall_buyers_A", "validation_B")}, ensure_ascii=False, indent=1,
+                                             "overall_buyers_A", "validation_B", "validation_B_shrunk",
+                                             "shrink_sensitivity_B")}, ensure_ascii=False, indent=1,
                      default=float))
 
 

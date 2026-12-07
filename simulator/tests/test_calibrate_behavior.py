@@ -26,3 +26,13 @@ def test_assign_priority_and_unassigned():
 def test_logloss_prefers_correct_rate():
     y = [1, 0, 0, 0]
     assert logloss(y, [0.25] * 4) < logloss(y, [0.6] * 4)
+
+
+def test_shrink_pulls_small_groups_toward_prior():
+    from simulator.calibrate_behavior import shrink
+    group = {"small": {"view_pairs": 100, "cart_pairs": 10, "cart_probability": 0.1, "purchase_probability": 0.9},
+             "big": {"view_pairs": 100000, "cart_pairs": 10000, "cart_probability": 0.1, "purchase_probability": 0.9}}
+    prior = {"cart_probability": 0.04, "purchase_probability": 0.4}
+    s = shrink(group, prior)
+    assert prior["purchase_probability"] < s["small"]["purchase_probability"] < s["big"]["purchase_probability"] < 0.9
+    assert abs(s["big"]["cart_probability"] - 0.1) < 0.001
