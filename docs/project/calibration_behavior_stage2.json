@@ -1,0 +1,372 @@
+{
+ "three_period": {
+  "same_period": false,
+  "assign_end": "2015-07-11",
+  "estimate_end": "2015-08-11",
+  "visitors_A1": 710834,
+  "eligible_A1": 98752,
+  "excluded_share": 0.8611,
+  "assigned_share": {
+   "unassigned": 0.5328,
+   "trendsetter": 0.2279,
+   "window_shopper": 0.1981,
+   "impulse_buyer": 0.0297,
+   "careful_explorer": 0.0065,
+   "practical": 0.005
+  },
+  "group_rates_A": {
+   "careful_explorer": {
+    "view_pairs": 815,
+    "cart_pairs": 60,
+    "cart_probability": 0.05521472392638037,
+    "purchase_probability": 0.23333333333333334
+   },
+   "impulse_buyer": {
+    "view_pairs": 1099,
+    "cart_pairs": 77,
+    "cart_probability": 0.050955414012738856,
+    "purchase_probability": 0.6103896103896104
+   },
+   "practical": {
+    "view_pairs": 470,
+    "cart_pairs": 59,
+    "cart_probability": 0.08085106382978724,
+    "purchase_probability": 0.3728813559322034
+   },
+   "trendsetter": {
+    "view_pairs": 4308,
+    "cart_pairs": 163,
+    "cart_probability": 0.027158774373259052,
+    "purchase_probability": 0.17791411042944785
+   },
+   "unassigned": {
+    "view_pairs": 8052,
+    "cart_pairs": 295,
+    "cart_probability": 0.026328862394436166,
+    "purchase_probability": 0.28135593220338984
+   },
+   "window_shopper": {
+    "view_pairs": 25029,
+    "cart_pairs": 1402,
+    "cart_probability": 0.04686563586239962,
+    "purchase_probability": 0.4978601997146933
+   }
+  },
+  "overall_buyers_A": {
+   "view_pairs": 12297,
+   "cart_pairs": 1207,
+   "cart_probability": 0.08807026103927787,
+   "purchase_probability": 0.6338028169014085
+  },
+  "overall_eligible_A": {
+   "view_pairs": 39773,
+   "cart_pairs": 2056,
+   "cart_probability": 0.041259145651572675,
+   "purchase_probability": 0.4343385214007782
+  },
+  "all_visitors_A": {
+   "view_pairs": 564014,
+   "cart_pairs": 15174,
+   "cart_probability": 0.020173258110614274,
+   "purchase_probability": 0.2736918413074997
+  },
+  "sessions_A": {
+   "careful_explorer": {
+    "views_per_session_mean": 2.796,
+    "views_per_session_median": 1.0,
+    "sessions_per_visitor_mean": 3.543,
+    "revisit_gap_hours_median": 5.71
+   },
+   "impulse_buyer": {
+    "views_per_session_mean": 2.745,
+    "views_per_session_median": 1.0,
+    "sessions_per_visitor_mean": 2.802,
+    "revisit_gap_hours_median": 10.87
+   },
+   "practical": {
+    "views_per_session_mean": 2.65,
+    "views_per_session_median": 1.0,
+    "sessions_per_visitor_mean": 3.5,
+    "revisit_gap_hours_median": 14.09
+   },
+   "trendsetter": {
+    "views_per_session_mean": 1.584,
+    "views_per_session_median": 1.0,
+    "sessions_per_visitor_mean": 2.351,
+    "revisit_gap_hours_median": 22.78
+   },
+   "unassigned": {
+    "views_per_session_mean": 1.493,
+    "views_per_session_median": 1.0,
+    "sessions_per_visitor_mean": 1.632,
+    "revisit_gap_hours_median": 28.3
+   },
+   "window_shopper": {
+    "views_per_session_mean": 3.054,
+    "views_per_session_median": 1.0,
+    "sessions_per_visitor_mean": 3.468,
+    "revisit_gap_hours_median": 16.09
+   }
+  },
+  "validation_B": {
+   "cart": {
+    "pairs": 24604,
+    "logloss_group": 0.15519,
+    "logloss_pooled": 0.15733,
+    "by_persona_B": {
+     "careful_explorer": {
+      "pairs": 481,
+      "B_rate": 0.0499,
+      "A_rate": 0.0552
+     },
+     "impulse_buyer": {
+      "pairs": 608,
+      "B_rate": 0.0559,
+      "A_rate": 0.051
+     },
+     "practical": {
+      "pairs": 250,
+      "B_rate": 0.076,
+      "A_rate": 0.0809
+     },
+     "trendsetter": {
+      "pairs": 2513,
+      "B_rate": 0.0139,
+      "A_rate": 0.0272
+     },
+     "unassigned": {
+      "pairs": 5187,
+      "B_rate": 0.0218,
+      "A_rate": 0.0263
+     },
+     "window_shopper": {
+      "pairs": 15565,
+      "B_rate": 0.0434,
+      "A_rate": 0.0469
+     }
+    }
+   },
+   "purchase": {
+    "pairs": 1111,
+    "logloss_group": 0.67604,
+    "logloss_pooled": 0.68175,
+    "by_persona_B": {
+     "careful_explorer": {
+      "pairs": 28,
+      "B_rate": 0.3929,
+      "A_rate": 0.2333
+     },
+     "impulse_buyer": {
+      "pairs": 46,
+      "B_rate": 0.7609,
+      "A_rate": 0.6104
+     },
+     "practical": {
+      "pairs": 31,
+      "B_rate": 0.1613,
+      "A_rate": 0.3729
+     },
+     "trendsetter": {
+      "pairs": 43,
+      "B_rate": 0.3256,
+      "A_rate": 0.1779
+     },
+     "unassigned": {
+      "pairs": 134,
+      "B_rate": 0.2985,
+      "A_rate": 0.2814
+     },
+     "window_shopper": {
+      "pairs": 829,
+      "B_rate": 0.4415,
+      "A_rate": 0.4979
+     }
+    }
+   }
+  }
+ },
+ "same_period": {
+  "split": "2015-08-11",
+  "visitors_A": 1055676,
+  "eligible_A": 148321,
+  "excluded_share": 0.8595,
+  "assigned_share": {
+   "unassigned": 0.5328,
+   "trendsetter": 0.2289,
+   "window_shopper": 0.1988,
+   "impulse_buyer": 0.0285,
+   "careful_explorer": 0.0062,
+   "practical": 0.0048
+  },
+  "group_rates_A": {
+   "careful_explorer": {
+    "view_pairs": 15512,
+    "cart_pairs": 2337,
+    "cart_probability": 0.12016503352243424,
+    "purchase_probability": 0.363714163457424
+   },
+   "impulse_buyer": {
+    "view_pairs": 12521,
+    "cart_pairs": 4468,
+    "cart_probability": 0.3056465138567207,
+    "purchase_probability": 0.8883169203222918
+   },
+   "practical": {
+    "view_pairs": 7465,
+    "cart_pairs": 2161,
+    "cart_probability": 0.20696584058941728,
+    "purchase_probability": 0.6223970384081444
+   },
+   "trendsetter": {
+    "view_pairs": 119293,
+    "cart_pairs": 9671,
+    "cart_probability": 0.068570662151174,
+    "purchase_probability": 0.10753800020680385
+   },
+   "unassigned": {
+    "view_pairs": 186785,
+    "cart_pairs": 13199,
+    "cart_probability": 0.044425408892577026,
+    "purchase_probability": 0.151299340859156
+   },
+   "window_shopper": {
+    "view_pairs": 313479,
+    "cart_pairs": 15669,
+    "cart_probability": 0.04177951314123115,
+    "purchase_probability": 0.25866360329312654
+   }
+  },
+  "overall_buyers_A": {
+   "view_pairs": 101738,
+   "cart_pairs": 19011,
+   "cart_probability": 0.15843637578879083,
+   "purchase_probability": 0.6971753195518384
+  },
+  "overall_eligible_A": {
+   "view_pairs": 655055,
+   "cart_pairs": 47505,
+   "cart_probability": 0.05619528131225622,
+   "purchase_probability": 0.2790022102936533
+  },
+  "all_visitors_A": {
+   "view_pairs": 1750397,
+   "cart_pairs": 47505,
+   "cart_probability": 0.021030086317561102,
+   "purchase_probability": 0.2790022102936533
+  },
+  "sessions_A": {
+   "careful_explorer": {
+    "views_per_session_mean": 3.731,
+    "views_per_session_median": 2.0,
+    "sessions_per_visitor_mean": 6.481,
+    "revisit_gap_hours_median": 11.17
+   },
+   "impulse_buyer": {
+    "views_per_session_mean": 2.452,
+    "views_per_session_median": 1.0,
+    "sessions_per_visitor_mean": 1.815,
+    "revisit_gap_hours_median": 20.53
+   },
+   "practical": {
+    "views_per_session_mean": 3.57,
+    "views_per_session_median": 2.0,
+    "sessions_per_visitor_mean": 4.467,
+    "revisit_gap_hours_median": 13.17
+   },
+   "trendsetter": {
+    "views_per_session_mean": 1.737,
+    "views_per_session_median": 1.0,
+    "sessions_per_visitor_mean": 2.564,
+    "revisit_gap_hours_median": 20.93
+   },
+   "unassigned": {
+    "views_per_session_mean": 1.233,
+    "views_per_session_median": 1.0,
+    "sessions_per_visitor_mean": 2.11,
+    "revisit_gap_hours_median": 65.82
+   },
+   "window_shopper": {
+    "views_per_session_mean": 2.993,
+    "views_per_session_median": 1.0,
+    "sessions_per_visitor_mean": 4.484,
+    "revisit_gap_hours_median": 22.23
+   }
+  },
+  "validation_B": {
+   "cart": {
+    "pairs": 44024,
+    "logloss_group": 0.1682,
+    "logloss_pooled": 0.16453,
+    "by_persona_B": {
+     "careful_explorer": {
+      "pairs": 1107,
+      "B_rate": 0.0605,
+      "A_rate": 0.1202
+     },
+     "impulse_buyer": {
+      "pairs": 932,
+      "B_rate": 0.0579,
+      "A_rate": 0.3056
+     },
+     "practical": {
+      "pairs": 436,
+      "B_rate": 0.0917,
+      "A_rate": 0.207
+     },
+     "trendsetter": {
+      "pairs": 5083,
+      "B_rate": 0.0191,
+      "A_rate": 0.0686
+     },
+     "unassigned": {
+      "pairs": 9602,
+      "B_rate": 0.0226,
+      "A_rate": 0.0444
+     },
+     "window_shopper": {
+      "pairs": 26864,
+      "B_rate": 0.0443,
+      "A_rate": 0.0418
+     }
+    }
+   },
+   "purchase": {
+    "pairs": 2068,
+    "logloss_group": 0.80466,
+    "logloss_pooled": 0.76694,
+    "by_persona_B": {
+     "careful_explorer": {
+      "pairs": 85,
+      "B_rate": 0.3647,
+      "A_rate": 0.3637
+     },
+     "impulse_buyer": {
+      "pairs": 75,
+      "B_rate": 0.52,
+      "A_rate": 0.8883
+     },
+     "practical": {
+      "pairs": 58,
+      "B_rate": 0.3966,
+      "A_rate": 0.6224
+     },
+     "trendsetter": {
+      "pairs": 139,
+      "B_rate": 0.2158,
+      "A_rate": 0.1075
+     },
+     "unassigned": {
+      "pairs": 275,
+      "B_rate": 0.2509,
+      "A_rate": 0.1513
+     },
+     "window_shopper": {
+      "pairs": 1436,
+      "B_rate": 0.5334,
+      "A_rate": 0.2587
+     }
+    }
+   }
+  }
+ }
+}
