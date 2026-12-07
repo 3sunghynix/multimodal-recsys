@@ -25,14 +25,15 @@ import pandas as pd
 
 from .config import load_config
 from .data import derived_seed, item_key, prepare
-from .engine import click_probability, item_features, make_customers
+from .engine import click_probability, make_customers, preference_score
 from .server import map_items
+from .taste import load_taste
 
 ACTIONS = ("click", "add_to_cart", "purchase")
 
 
 class PersonaBehavior:
-    def __init__(self, catalog_dir, snapshot_path, customers: int, seed: int = 42, config=None):
+    def __init__(self, catalog_dir, snapshot_path, customers: int, seed: int = 42, config=None, taste_dir=None):
         catalog_dir = Path(catalog_dir)
         items = pd.read_parquet(catalog_dir / "items.parquet")
         events = pd.read_parquet(catalog_dir / "events.parquet")
@@ -56,8 +57,9 @@ class PersonaBehavior:
         need = {k for c in self.customers for k in c["initial_purchase_keys"]}
         if need - set(mapping):
             raise ValueError(f"초기 이력 상품 {len(need - set(mapping))}개가 서버 DB에 없음 (카탈로그 · 스냅샷이 같은 적재인지 확인)")
+        self.taste = load_taste(taste_dir, self.config, seed)       # None = 기존 규칙 점수만 (조건 a)
         self.stats = Counter()
-        self._lock = threading.Lock()                               # server_run --workers: 여러 스레드가 stats를 함께 쓴다
+        self._lock = threading.Lock()                              # server_run --workers: 여러 스레드가 stats를 함께 쓴다
 
     def persona(self, ci: int) -> str:
         return self.customers[ci]["persona"]
@@ -83,8 +85,7 @@ class PersonaBehavior:
                     self.stats["unknown_items"] += 1
                 out[position] = []
                 continue
-            f = item_features(c, item, self.products)
-            score = sum(w * f[name] for name, w in spec["preference_weights"].items())
+            score, _ = preference_score(c, item, self.products, spec, self.taste)
             probs = {"click": click_probability(score, self.config, spec),
                      "add_to_cart": overrides.get("cart_probability", self.config["behavior"]["add_to_cart"]["probability"]),
                      "purchase": overrides.get("purchase_probability", self.config["behavior"]["purchase"]["probability"])}
@@ -107,4 +108,5 @@ class PersonaBehavior:
             rows[p] = {"views": v, **{a: self.stats[f"{p}:{a}"] for a in ACTIONS},
                        "ctr": round(self.stats[f"{p}:click"] / v, 4) if v else None}
         return {"by_persona": rows, "unknown_items": self.stats["unknown_items"],
-                "customers_by_persona": dict(Counter(c["persona"] for c in self.customers))}
+                "customers_by_persona": dict(Counter(c["persona"] for c in self.customers)),
+                "taste": self.taste.summary() if self.taste else None}

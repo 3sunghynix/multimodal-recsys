@@ -96,4 +96,16 @@ def load_config(path):
         raise ValueError("Budget sampling weights must sum to 1")
     if type(pilot["seed"]) is not int or pilot["seed"] < 0:
         raise ValueError("Seed must be a nonnegative integer")
+    taste = config.get("taste_model")
+    if taste is not None:
+        noise = probability(taste["noise_share"], "taste_model.noise_share")
+        probability(taste["default_taste_share"], "taste_model.default_taste_share")
+        if not math.isfinite(taste["idiosyncrasy"]) or taste["idiosyncrasy"] < 0:
+            raise ValueError("taste_model.idiosyncrasy must be finite and nonnegative")
+        if type(taste["reference_items"]) is not int or taste["reference_items"] < 2:
+            raise ValueError("taste_model.reference_items must be an integer >= 2")
+        for p in config["personas"]:
+            share = probability(p.get("taste_share", taste["default_taste_share"]), f"{p['id']}.taste_share")
+            if share + noise > 1 + 1e-9:
+                raise ValueError(f"{p['id']}: taste_share + noise_share must be <= 1")
     return config

@@ -116,6 +116,17 @@ def item_features(customer, item, item_by_key):
     }
 
 
+def preference_score(customer, item, item_by_key, persona, taste=None):
+    """(선호 점수, 피처). taste(TasteSpace)가 있으면 규칙 점수에 잠재 취향 · 개인 고유 선호를 섞는다 (simulator/taste.py)."""
+    f = item_features(customer, item, item_by_key)
+    rule = sum(w * f[name] for name, w in persona["preference_weights"].items())
+    if taste is None:
+        return rule, f
+    f.update(taste.features(customer, item["item_key"]))
+    f["rule_score"] = rule
+    return taste.blend(rule, f, persona), f
+
+
 def click_probability(score, config, persona=None):
     c = dict(config["behavior"]["click"])
     override = (persona or {}).get("behavior_overrides", {})
@@ -140,10 +151,11 @@ def local_popularity_responses(customers, data, k):
             for c in customers]
 
 
-def simulate(customers, responses, data, config, run_id):
+def simulate(customers, responses, data, config, run_id, taste=None):
     """Replay source-qualified recommendation lists; preserve attribution verbatim.
 
     Draws depend on seed/customer/session/rank/action, never model name/score/variant.
+    taste: optional simulator.taste.TasteSpace (latent image taste + idiosyncratic preference).
     Replaying multiple models is counterfactual/offline, not randomized server A/B.
     """
     people = {c["customer_id"]: c for c in customers}
@@ -198,8 +210,7 @@ def simulate(customers, responses, data, config, run_id):
             raise ValueError(f"Unknown or unusable products: {sorted(set(keys) - set(products))}")
         for rank, key in enumerate(keys, start=1):
             item = products[key]
-            f = item_features(customer, item, products)
-            score = sum(w * f[name] for name, w in personas[customer["persona"]]["preference_weights"].items())
+            score, f = preference_score(customer, item, products, personas[customer["persona"]], taste)
             overrides = personas[customer["persona"]].get("behavior_overrides", {})
             probs = {"click": click_probability(score, config, personas[customer["persona"]]),
                      "add_to_cart": overrides.get("cart_probability", config["behavior"]["add_to_cart"]["probability"]),
