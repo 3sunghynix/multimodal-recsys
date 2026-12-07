@@ -135,6 +135,8 @@ def click_probability(score, config, persona=None):
     override = (persona or {}).get("behavior_overrides", {})
     if "click_base_probability" in override:
         c["base_probability"] = override["click_base_probability"]
+    if "click_preference_strength" in override:
+        c["preference_strength"] = override["click_preference_strength"]
     if not math.isfinite(score) or not 0 <= score <= 1:
         raise ValueError("Preference score must be in [0, 1]")
     # Clamping in log space avoids overflow for a large (but finite) strength.

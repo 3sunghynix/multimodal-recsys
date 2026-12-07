@@ -30,6 +30,10 @@ def load_config(path):
             raise ValueError("sampling_weight must be finite and nonnegative")
         overrides = p.get("behavior_overrides", {})
         for field, value in overrides.items():
+            if field == "click_preference_strength":                 # 보정본: 페르소나별 선호 강도 (calibrate_strength)
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+                    raise ValueError("click_preference_strength must be finite and nonnegative")
+                continue
             if field not in {"click_base_probability", "cart_probability", "purchase_probability"}:
                 raise ValueError("Unknown behavior override")
             probability(value, field)

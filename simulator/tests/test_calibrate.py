@@ -71,3 +71,14 @@ def test_fit_weights_constant_feature_gets_zero():
     y = (X[:, 0] > 0.5).astype(int)
     f = fit_weights(X, y)
     assert "brand_affinity" in f["constant_features"] and f["coefficients"]["brand_affinity"] == 0.0
+
+
+def test_coefficient_strength_and_persona_override():
+    from simulator.calibrate_strength import coefficient_strength
+    from simulator.engine import click_probability
+    assert coefficient_strength({"a": 3.5, "b": 1.0, "c": -2.0}) == 4.5            # 음수 계수는 빼고 합
+    cfg = {"behavior": {"click": {"base_probability": 0.04, "minimum_probability": 0.0001,
+                                  "maximum_probability": 0.9, "preference_strength": 2.0}}}
+    strong = {"behavior_overrides": {"click_preference_strength": 8.0}}
+    assert click_probability(0.75, cfg, strong) > click_probability(0.75, cfg)       # 강도가 크면 선호 차이가 커짐
+    assert click_probability(0.5, cfg, strong) == pytest.approx(0.04)               # 점수 0.5에서는 기준 확률
