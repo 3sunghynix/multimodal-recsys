@@ -1,0 +1,588 @@
+{
+ "sources": {
+  "hm": {
+   "p1_start": "2020-08-26T00:00:00+00:00",
+   "p2_start": "2020-09-02T00:00:00+00:00",
+   "assigned_customers": 56882,
+   "fit_customers": 5000,
+   "assigned_share": {
+    "practical": 0.3506,
+    "careful_explorer": 0.2583,
+    "value_seeker": 0.2218,
+    "trendsetter": 0.1693
+   }
+  },
+  "amazon": {
+   "p1_start": "2023-02-08T00:00:00+00:00",
+   "p2_start": "2023-02-22T00:00:00+00:00",
+   "assigned_customers": 16568,
+   "fit_customers": 5000,
+   "assigned_share": {
+    "careful_explorer": 0.3663,
+    "practical": 0.3342,
+    "value_seeker": 0.1931,
+    "trendsetter": 0.0755,
+    "brand_loyal": 0.0309
+   }
+  }
+ },
+ "fitted": {
+  "trendsetter": {
+   "weights": {
+    "popularity_affinity": 0.4076,
+    "familiarity_affinity": 0.095,
+    "category_affinity": 0.0174,
+    "repurchase_affinity": 0.3834,
+    "brand_affinity": 0.0025,
+    "price_fit": 0.0941
+   },
+   "coefficients": {
+    "popularity_affinity": 3.7354,
+    "familiarity_affinity": 0.8705,
+    "category_affinity": 0.1597,
+    "repurchase_affinity": 3.5145,
+    "brand_affinity": 0.0228,
+    "novelty_affinity": -1.367,
+    "price_fit": 0.8628
+   },
+   "negative_coefficients": [
+    "novelty_affinity"
+   ],
+   "constant_features": [],
+   "rows": 89971,
+   "customers": 10881
+  },
+  "practical": {
+   "weights": {
+    "popularity_affinity": 0.3754,
+    "familiarity_affinity": 0.1155,
+    "category_affinity": 0.0257,
+    "repurchase_affinity": 0.3904,
+    "price_fit": 0.093
+   },
+   "coefficients": {
+    "popularity_affinity": 3.5594,
+    "familiarity_affinity": 1.0954,
+    "category_affinity": 0.2438,
+    "repurchase_affinity": 3.7002,
+    "brand_affinity": -0.859,
+    "novelty_affinity": -2.1967,
+    "price_fit": 0.8817
+   },
+   "negative_coefficients": [
+    "brand_affinity",
+    "novelty_affinity"
+   ],
+   "constant_features": [],
+   "rows": 171153,
+   "customers": 25478
+  },
+  "careful_explorer": {
+   "weights": {
+    "popularity_affinity": 0.4087,
+    "familiarity_affinity": 0.0798,
+    "category_affinity": 0.0146,
+    "repurchase_affinity": 0.4282,
+    "price_fit": 0.0687
+   },
+   "coefficients": {
+    "popularity_affinity": 3.6854,
+    "familiarity_affinity": 0.7197,
+    "category_affinity": 0.1316,
+    "repurchase_affinity": 3.8611,
+    "brand_affinity": -0.7774,
+    "novelty_affinity": -2.1235,
+    "price_fit": 0.6191
+   },
+   "negative_coefficients": [
+    "brand_affinity",
+    "novelty_affinity"
+   ],
+   "constant_features": [],
+   "rows": 161862,
+   "customers": 20763
+  },
+  "value_seeker": {
+   "weights": {
+    "popularity_affinity": 0.4128,
+    "familiarity_affinity": 0.0913,
+    "category_affinity": 0.0085,
+    "repurchase_affinity": 0.4075,
+    "price_fit": 0.0799
+   },
+   "coefficients": {
+    "popularity_affinity": 3.5243,
+    "familiarity_affinity": 0.7797,
+    "category_affinity": 0.0724,
+    "repurchase_affinity": 3.4785,
+    "brand_affinity": -0.6984,
+    "novelty_affinity": -2.1844,
+    "price_fit": 0.682
+   },
+   "negative_coefficients": [
+    "brand_affinity",
+    "novelty_affinity"
+   ],
+   "constant_features": [],
+   "rows": 107964,
+   "customers": 15816
+  },
+  "brand_loyal": {
+   "weights": {
+    "popularity_affinity": 0.5716,
+    "familiarity_affinity": 0.309,
+    "brand_affinity": 0.0348,
+    "price_fit": 0.0846
+   },
+   "coefficients": {
+    "popularity_affinity": 2.3844,
+    "familiarity_affinity": 1.2892,
+    "category_affinity": -0.3208,
+    "repurchase_affinity": -0.4331,
+    "brand_affinity": 0.1451,
+    "novelty_affinity": -2.2629,
+    "price_fit": 0.3531
+   },
+   "negative_coefficients": [
+    "category_affinity",
+    "repurchase_affinity",
+    "novelty_affinity"
+   ],
+   "constant_features": [],
+   "rows": 4295,
+   "customers": 512
+  }
+ },
+ "overall": {
+  "weights": {
+   "popularity_affinity": 0.3905,
+   "familiarity_affinity": 0.0961,
+   "category_affinity": 0.0273,
+   "repurchase_affinity": 0.4032,
+   "price_fit": 0.0829
+  },
+  "coefficients": {
+   "popularity_affinity": 3.6058,
+   "familiarity_affinity": 0.8878,
+   "category_affinity": 0.2523,
+   "repurchase_affinity": 3.7231,
+   "brand_affinity": -0.7595,
+   "novelty_affinity": -2.149,
+   "price_fit": 0.7655
+  },
+  "negative_coefficients": [
+   "brand_affinity",
+   "novelty_affinity"
+  ],
+  "constant_features": [],
+  "rows": 535245
+ },
+ "evaluation": {
+  "hm": {
+   "eligible_customers": 3965,
+   "customers": 3000,
+   "prediction": {
+    "uniform": {
+     "old_assigned": {
+      "mean": 0.5385,
+      "ci95": [
+       0.5291,
+       0.5485
+      ]
+     },
+     "calibrated_assigned": {
+      "mean": 0.8109,
+      "ci95": [
+       0.8034,
+       0.8181
+      ]
+     },
+     "old_random": {
+      "mean": 0.5658,
+      "ci95": [
+       0.5562,
+       0.5755
+      ]
+     },
+     "calibrated_minus_old_assigned": {
+      "mean": 0.2724,
+      "ci95": [
+       0.261,
+       0.284
+      ]
+     },
+     "calibrated_minus_old_random": {
+      "mean": 0.2451,
+      "ci95": [
+       0.2355,
+       0.255
+      ]
+     },
+     "by_persona": {
+      "careful_explorer": {
+       "customers": 782,
+       "old": 0.3579,
+       "calibrated": 0.8182
+      },
+      "practical": {
+       "customers": 1036,
+       "old": 0.452,
+       "calibrated": 0.805
+      },
+      "trendsetter": {
+       "customers": 575,
+       "old": 0.794,
+       "calibrated": 0.8284
+      },
+      "value_seeker": {
+       "customers": 607,
+       "old": 0.677,
+       "calibrated": 0.7952
+      }
+     }
+    },
+    "popular": {
+     "old_assigned": {
+      "mean": 0.457,
+      "ci95": [
+       0.4485,
+       0.4659
+      ]
+     },
+     "calibrated_assigned": {
+      "mean": 0.5884,
+      "ci95": [
+       0.5782,
+       0.5984
+      ]
+     },
+     "old_random": {
+      "mean": 0.4438,
+      "ci95": [
+       0.4358,
+       0.4524
+      ]
+     },
+     "calibrated_minus_old_assigned": {
+      "mean": 0.1314,
+      "ci95": [
+       0.1205,
+       0.1437
+      ]
+     },
+     "calibrated_minus_old_random": {
+      "mean": 0.1446,
+      "ci95": [
+       0.1338,
+       0.1548
+      ]
+     },
+     "by_persona": {
+      "careful_explorer": {
+       "customers": 782,
+       "old": 0.384,
+       "calibrated": 0.592
+      },
+      "practical": {
+       "customers": 1036,
+       "old": 0.4758,
+       "calibrated": 0.5952
+      },
+      "trendsetter": {
+       "customers": 575,
+       "old": 0.5078,
+       "calibrated": 0.6099
+      },
+      "value_seeker": {
+       "customers": 607,
+       "old": 0.4706,
+       "calibrated": 0.5518
+      }
+     }
+    }
+   },
+   "distribution": {
+    "rel_price": {
+     "real": 1.1635,
+     "old_random": 1.0075,
+     "abs_gap_old_random": 0.156,
+     "wasserstein_old_random": 0.2333,
+     "old_assigned": 1.0097,
+     "abs_gap_old_assigned": 0.1538,
+     "wasserstein_old_assigned": 0.2469,
+     "calibrated_assigned": 1.0463,
+     "abs_gap_calibrated_assigned": 0.1172,
+     "wasserstein_calibrated_assigned": 0.1933
+    },
+    "pop_pct": {
+     "real": 0.7495,
+     "old_random": 0.8497,
+     "abs_gap_old_random": 0.1002,
+     "wasserstein_old_random": 0.0993,
+     "old_assigned": 0.8485,
+     "abs_gap_old_assigned": 0.099,
+     "wasserstein_old_assigned": 0.0982,
+     "calibrated_assigned": 0.8676,
+     "abs_gap_calibrated_assigned": 0.1181,
+     "wasserstein_calibrated_assigned": 0.1179
+    },
+    "pref_category": {
+     "real": 0.1394,
+     "old_random": 0.0633,
+     "abs_gap_old_random": 0.0761,
+     "wasserstein_old_random": 0.0746,
+     "old_assigned": 0.0658,
+     "abs_gap_old_assigned": 0.0736,
+     "wasserstein_old_assigned": 0.0697,
+     "calibrated_assigned": 0.0808,
+     "abs_gap_calibrated_assigned": 0.0586,
+     "wasserstein_calibrated_assigned": 0.0547
+    },
+    "familiar_category": {
+     "real": 0.5057,
+     "old_random": 0.3017,
+     "abs_gap_old_random": 0.204,
+     "wasserstein_old_random": 0.204,
+     "old_assigned": 0.3044,
+     "abs_gap_old_assigned": 0.2013,
+     "wasserstein_old_assigned": 0.204,
+     "calibrated_assigned": 0.3509,
+     "abs_gap_calibrated_assigned": 0.1548,
+     "wasserstein_calibrated_assigned": 0.1542
+    },
+    "repurchase": {
+     "real": 0.0837,
+     "old_random": 0.0038,
+     "abs_gap_old_random": 0.0799,
+     "wasserstein_old_random": 0.0796,
+     "old_assigned": 0.0053,
+     "abs_gap_old_assigned": 0.0784,
+     "wasserstein_old_assigned": 0.0746,
+     "calibrated_assigned": 0.0087,
+     "abs_gap_calibrated_assigned": 0.075,
+     "wasserstein_calibrated_assigned": 0.0746
+    },
+    "new_brand": {
+     "real": 0.0,
+     "old_random": 0.0,
+     "abs_gap_old_random": 0.0,
+     "wasserstein_old_random": 0.0,
+     "old_assigned": 0.0,
+     "abs_gap_old_assigned": 0.0,
+     "wasserstein_old_assigned": 0.0,
+     "calibrated_assigned": 0.0,
+     "abs_gap_calibrated_assigned": 0.0,
+     "wasserstein_calibrated_assigned": 0.0
+    }
+   }
+  },
+  "amazon": {
+   "eligible_customers": 3505,
+   "customers": 3000,
+   "prediction": {
+    "uniform": {
+     "old_assigned": {
+      "mean": 0.5678,
+      "ci95": [
+       0.5601,
+       0.5753
+      ]
+     },
+     "calibrated_assigned": {
+      "mean": 0.742,
+      "ci95": [
+       0.7349,
+       0.7486
+      ]
+     },
+     "old_random": {
+      "mean": 0.5837,
+      "ci95": [
+       0.5759,
+       0.5919
+      ]
+     },
+     "calibrated_minus_old_assigned": {
+      "mean": 0.1742,
+      "ci95": [
+       0.1647,
+       0.184
+      ]
+     },
+     "calibrated_minus_old_random": {
+      "mean": 0.1583,
+      "ci95": [
+       0.1496,
+       0.1677
+      ]
+     },
+     "by_persona": {
+      "brand_loyal": {
+       "customers": 30,
+       "old": 0.5366,
+       "calibrated": 0.7587
+      },
+      "careful_explorer": {
+       "customers": 889,
+       "old": 0.4834,
+       "calibrated": 0.731
+      },
+      "practical": {
+       "customers": 902,
+       "old": 0.5134,
+       "calibrated": 0.7456
+      },
+      "trendsetter": {
+       "customers": 619,
+       "old": 0.6956,
+       "calibrated": 0.7474
+      },
+      "value_seeker": {
+       "customers": 560,
+       "old": 0.6497,
+       "calibrated": 0.7467
+      }
+     }
+    },
+    "popular": {
+     "old_assigned": {
+      "mean": 0.5255,
+      "ci95": [
+       0.5182,
+       0.5329
+      ]
+     },
+     "calibrated_assigned": {
+      "mean": 0.6122,
+      "ci95": [
+       0.6045,
+       0.6199
+      ]
+     },
+     "old_random": {
+      "mean": 0.5235,
+      "ci95": [
+       0.5164,
+       0.5311
+      ]
+     },
+     "calibrated_minus_old_assigned": {
+      "mean": 0.0867,
+      "ci95": [
+       0.0772,
+       0.0962
+      ]
+     },
+     "calibrated_minus_old_random": {
+      "mean": 0.0887,
+      "ci95": [
+       0.0797,
+       0.0978
+      ]
+     },
+     "by_persona": {
+      "brand_loyal": {
+       "customers": 30,
+       "old": 0.5374,
+       "calibrated": 0.6643
+      },
+      "careful_explorer": {
+       "customers": 889,
+       "old": 0.4886,
+       "calibrated": 0.5972
+      },
+      "practical": {
+       "customers": 902,
+       "old": 0.5121,
+       "calibrated": 0.615
+      },
+      "trendsetter": {
+       "customers": 619,
+       "old": 0.5713,
+       "calibrated": 0.6225
+      },
+      "value_seeker": {
+       "customers": 560,
+       "old": 0.5544,
+       "calibrated": 0.6173
+      }
+     }
+    }
+   },
+   "distribution": {
+    "rel_price": {
+     "real": 1.1347,
+     "old_random": 1.2137,
+     "abs_gap_old_random": 0.079,
+     "wasserstein_old_random": 0.1529,
+     "old_assigned": 1.2092,
+     "abs_gap_old_assigned": 0.0745,
+     "wasserstein_old_assigned": 0.1859,
+     "calibrated_assigned": 1.2457,
+     "abs_gap_calibrated_assigned": 0.111,
+     "wasserstein_calibrated_assigned": 0.1285
+    },
+    "pop_pct": {
+     "real": 0.6231,
+     "old_random": 0.763,
+     "abs_gap_old_random": 0.1399,
+     "wasserstein_old_random": 0.139,
+     "old_assigned": 0.7591,
+     "abs_gap_old_assigned": 0.136,
+     "wasserstein_old_assigned": 0.1353,
+     "calibrated_assigned": 0.7762,
+     "abs_gap_calibrated_assigned": 0.1531,
+     "wasserstein_calibrated_assigned": 0.1528
+    },
+    "pref_category": {
+     "real": 0.1001,
+     "old_random": 0.0294,
+     "abs_gap_old_random": 0.0707,
+     "wasserstein_old_random": 0.0746,
+     "old_assigned": 0.0291,
+     "abs_gap_old_assigned": 0.071,
+     "wasserstein_old_assigned": 0.0746,
+     "calibrated_assigned": 0.0325,
+     "abs_gap_calibrated_assigned": 0.0676,
+     "wasserstein_calibrated_assigned": 0.0697
+    },
+    "familiar_category": {
+     "real": 0.4192,
+     "old_random": 0.2077,
+     "abs_gap_old_random": 0.2115,
+     "wasserstein_old_random": 0.209,
+     "old_assigned": 0.2075,
+     "abs_gap_old_assigned": 0.2117,
+     "wasserstein_old_assigned": 0.209,
+     "calibrated_assigned": 0.2412,
+     "abs_gap_calibrated_assigned": 0.178,
+     "wasserstein_calibrated_assigned": 0.1741
+    },
+    "repurchase": {
+     "real": 0.0,
+     "old_random": 0.001,
+     "abs_gap_old_random": 0.001,
+     "wasserstein_old_random": 0.005,
+     "old_assigned": 0.0014,
+     "abs_gap_old_assigned": 0.0014,
+     "wasserstein_old_assigned": 0.005,
+     "calibrated_assigned": 0.0027,
+     "abs_gap_calibrated_assigned": 0.0027,
+     "wasserstein_calibrated_assigned": 0.005
+    },
+    "new_brand": {
+     "real": 0.9565,
+     "old_random": 0.9881,
+     "abs_gap_old_random": 0.0316,
+     "wasserstein_old_random": 0.0299,
+     "old_assigned": 0.9882,
+     "abs_gap_old_assigned": 0.0317,
+     "wasserstein_old_assigned": 0.0299,
+     "calibrated_assigned": 0.9845,
+     "abs_gap_calibrated_assigned": 0.028,
+     "wasserstein_calibrated_assigned": 0.0249
+    }
+   }
+  }
+ }
+}
