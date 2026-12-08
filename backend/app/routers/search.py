@@ -75,12 +75,22 @@ async def search(
     db: Session = Depends(get_db),
 ):
     t_start = time.perf_counter()
+    data = await _read_image(file) if file is not None else None
+    return run_search(request, db, q, data, text_weight=text_weight, k=k, merge=merge, min_rel=min_rel,
+                      source=source, brand_id=brand_id, disable_parse=disable_parse, t_start=t_start)
+
+
+def run_search(request: Request, db: Session, q: str | None, data: bytes | None, *, text_weight: float = 0.5,
+               k: int = 20, merge: str = "per_source_rank", min_rel: float = 0.7, source: str | None = None,
+               brand_id: int | None = None, disable_parse: bool = False, t_start: float | None = None) -> SearchOut:
+    """통합 검색 본문. POST /search (multipart) 와 명세 경로 POST /api/search (multipart · JSON, routers/api.py) 가 같이 쓴다.
+    data = 검증된 이미지 바이트 (없으면 None). t_start = 요청 시작 시각 (latency_ms 기준, 없으면 지금)."""
+    t_start = t_start if t_start is not None else time.perf_counter()
     q = (q or "").strip() or None
-    if q is None and file is None:
+    if q is None and data is None:
         raise HTTPException(422, "검색어 q 또는 이미지 file 중 하나는 필요합니다")
     if merge not in search_core.MERGES:
         raise HTTPException(422, f"merge는 {search_core.MERGES} 중 하나")
-    data = await _read_image(file) if file is not None else None
     search_type = "hybrid" if (q is not None and data is not None) else ("image" if data is not None else "text")
 
     # 질의 인코딩

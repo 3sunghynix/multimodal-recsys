@@ -196,6 +196,13 @@ class RecommendOut(BaseModel):
 
     # ───── 하위호환 확장 필드 (시뮬레이터 bridge · 데모 프론트가 읽음) ─────
     items: list[int]                  # recommendations[].product_id 와 같은 순서의 int id 목록
+    # Stage-1 후보를 어떻게 뽑았는지: "faiss-ivfpq" 등 = FAISS 색인, "exact" = 전체 점수 (색인 생성 중 · 상품 적음), None = UME 아님
+    candidate_index: str | None = None
+
+
+class ApiRecommendOut(RecommendOut):
+    """명세 경로 GET /api/recommend 응답. 명세 표의 user_id 는 string — 요청에 받은 문자열 그대로 (내부 경로는 int)."""
+    user_id: str
 
 
 class ModelVersionIn(BaseModel):

@@ -17,6 +17,13 @@
   이력은 장기 취향, 세션은 지금 보고 있는 것. 이력이 없어도 세션 클릭이 있으면 그것만으로 개인화한다.
 단계별 시간(self.timings): candidate = 타워 점수 계산, ranking = 인기 · 브랜드 · 데이터셋 결합, reranking = 재정렬.
 
+Stage-1 FAISS 후보 (명세 4-3, candidate_index = hnsw · ivfpq · flat, 기본 settings.candidate_index):
+  상품 타워 벡터(오프라인 계산, 메모리 캐시)로 데이터셋별 FAISS 색인을 만들어 두고(services/ann.py, 백그라운드 생성),
+  3 · 4의 규칙 점수 z(텍스트) + z(이미지) + γ · 인기 상위 candidate_n(기본 400)개만 색인에서 뽑는다.
+  z는 데이터셋 전체 평균 · 공분산으로 정확히 계산하고(전체 내적과 같은 값), 브랜드 가산 · 산 상품 제외 · 랭커 · 재정렬은
+  그 후보 안에서 정확 방식과 똑같이 한다. 데이터셋 백분위(5)는 전체 상품 수 기준. 색인이 아직 없거나 상품이
+  ann.MIN_TRAIN개 미만이면 전체 점수(정확 방식). 응답의 candidate_index 로 어느 쪽이었는지 나온다.
+
 model_versions.params 예 (드라이브 results/ume/{source}_test_pca = train + valid로 학습한 가중치):
   {"artifact_dirs": {"hm": "/data/models/ume/hm_test_pca", "amazon": "/data/models/ume/amazon_test_pca"},
    "gamma": 1.0, "beta": {"amazon": 2.0}, "pop_recent_days": {"hm": 7}, "max_hist": 50,
@@ -25,6 +32,8 @@ model_versions.params 예 (드라이브 results/ume/{source}_test_pca = train + 
   recency_decay: {"hm": 0.9} — 근거는 같은 문서 "최근성 반영" (11-23, 다음작업 C4). 없거나 1이면 단순 평균
 """
 import logging
+import math
+import threading
 import time
 from datetime import timedelta
 from functools import lru_cache
@@ -34,7 +43,9 @@ import numpy as np
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..config import settings
 from ..models import Event, Item
+from ..services import ann
 from ..services.catalog_index import CatalogIndex, catalog_signature, get_index
 from ..services.event_scope import dataset_end, service_users
 from ..services.ranker import CANDIDATES, candidate_features, log_price, predict, ranker_problem
@@ -146,6 +157,64 @@ def _item_vectors(ix: CatalogIndex, sel: np.ndarray, art: str):
     return _item_cache[key]
 
 
+CANDIDATE_N = 400                          # Stage-1 FAISS 후보 수 (명세 300개 이상 + 산 상품 제외 여유)
+_cand_cache: dict = {}
+_cand_building: set = set()
+_cand_lock = threading.Lock()
+
+
+def candidate_index(ix: CatalogIndex, art: str, source: str, kind: str | None, v_text: np.ndarray, v_image: np.ndarray,
+                    pop_z: np.ndarray, pop_days, wait: bool = False):
+    """데이터셋 상품 타워 벡터의 FAISS 색인 (ann.AnnIndex, 인기 열 포함). 없으면 백그라운드로 만들고 None (호출부는 정확 방식).
+    faiss 없음 · kind 가 exact · 상품 수 < ann.MIN_TRAIN 이면 항상 None. 카탈로그 · 모델 · 인기 기간이 바뀌면 다시 만든다."""
+    if kind not in ann.KINDS or not ann.available() or len(v_text) < ann.MIN_TRAIN:
+        return None
+    key = (id(ix), art, source, kind, pop_days)
+    with _cand_lock:
+        if key in _cand_cache:
+            return _cand_cache[key]
+        if key in _cand_building:
+            return None
+        _cand_building.add(key)
+
+    def build():
+        try:
+            a = ann.AnnIndex(np.full(len(v_text), source, object), v_text, v_image, kind=kind,
+                             pop={source: np.asarray(pop_z, np.float32)})
+            with _cand_lock:
+                for old in [k for k in _cand_cache if k[1:] == key[1:] or len(_cand_cache) > 8]:
+                    del _cand_cache[old]                            # 예전 카탈로그 색인 해제
+                _cand_cache[key] = a
+            log.info("Stage-1 FAISS 색인 생성 (%s, %s, 상품 %d)", source, kind, len(v_text))
+        except Exception as e:                                      # 실패해도 요청은 정확 방식으로 계속
+            log.warning("Stage-1 FAISS 색인 생성 실패 (%s, %s): %s", source, kind, e)
+        finally:
+            with _cand_lock:
+                _cand_building.discard(key)
+
+    if wait:
+        build()
+        return _cand_cache.get(key)
+    threading.Thread(target=build, daemon=True).start()
+    return None
+
+
+def _z_global(v: np.ndarray, u: np.ndarray, mu: np.ndarray, cov: np.ndarray) -> np.ndarray:
+    """_z(전체 v @ u)와 같은 값을 후보 행 v 에만: (v·u − μ·u) / (√(uᵀΣu) + 1e-6), Σ = 데이터셋 전체 공분산(ddof 0)."""
+    u64 = np.asarray(u, np.float64).ravel()
+    return ((v @ u64) - float(mu @ u64)) / (math.sqrt(max(float(u64 @ cov @ u64), 0.0)) + 1e-6)
+
+
+def _pct_full(s: np.ndarray, g: np.ndarray, n_full: dict) -> np.ndarray:
+    """rank_percentile 과 같지만 분모 = 데이터셋 전체 상품 수 (FAISS 후보만 있는 데이터셋도 카탈로그 비율대로 섞이게)."""
+    out = np.empty(len(s), np.float32)
+    for src in np.unique(g):
+        m = np.flatnonzero(g == src)
+        r = (-s[m]).argsort(kind="stable").argsort()
+        out[m] = 1.0 - r / n_full[src]
+    return out
+
+
 def _popularity_z(db: Session, source: str, item_ids: np.ndarray, days: int | None) -> np.ndarray:
     """데이터셋 상품별 인기 점수 (len(item_ids),). 학습 때와 같은 정의: 구매 수(최근 days일) log1p 표준화.
     is_setup=True (초기 이력 적재) 는 공통 통계에서 제외 — 캐시 갱신 판단 · 최근 구매 기준 시각 · 집계 모두.
@@ -252,8 +321,12 @@ class UME(Recommender):
         ix = get_index(db)
         dim = ix.text.shape[1] if len(ix) else None
         t_cand = t_rank = 0.0
+        kind = p.get("candidate_index", settings.candidate_index)
+        n_cand = int(p.get("candidate_n") or CANDIDATE_N)
+        n_full: dict = {}
 
         self.ranker_sources = []
+        self.candidate_index_used = "exact"
         sess_all = _rows_of(ix, np.asarray(session_click_ids(db, user_id, session_id=self.session_id) if w > 0 else [], np.int64))
         self.session_clicks_used = len(sess_all)
         scores, personal, groups, ids, cats, brands, variants = [], [], [], [], [], [], []
@@ -273,17 +346,43 @@ class UME(Recommender):
             decay = float((p["recency_decay"] or {}).get(source, 1.0))
             u_text = mlp(load_tower(f"{art}/text"), "user", _user_input(ix.text, hist, sess, w, decay))
             u_image = mlp(load_tower(f"{art}/image"), "user", _user_input(ix.image, hist, sess, w, decay))
-            st, si = _z(v_text @ u_text), _z(v_image @ u_image)
-            s = st + si
-            personal.append(s)                                      # 재정렬 빈 자리 채우기용 (인기 · 브랜드 보정 전)
-            t_cand += time.perf_counter() - t
-            t = time.perf_counter()
             gamma = float(p["gamma"])
             rk = (p.get("ranker") or {}).get(source)
             rk = rk if rk and not ranker_problem(rk) else None     # 랭커 파일이 없거나 이상하면 규칙 점수 그대로
-            pz = _popularity_z(db, source, ix.ids[sel], (p["pop_recent_days"] or {}).get(source)) if (gamma or rk) else None
+            days = (p["pop_recent_days"] or {}).get(source)
+            a = None
+            if kind not in (None, "", "exact"):
+                pz = _popularity_z(db, source, ix.ids[sel], days)
+                a = candidate_index(ix, art, source, kind, v_text, v_image, pz, days)
+            n_full[source] = len(sel)
+            sel0, kept = sel, None                                  # 제외 전 데이터셋 전체 (랭커 특성은 이 순번으로)
+            if a is not None and n_cand < len(sel):                 # Stage-1: FAISS 후보만 (나머지 단계는 이 안에서 똑같이)
+                rows, _ = a.candidates(source, u_text, u_image, gamma, n_cand)
+                # 선호 브랜드 가산(β)은 색인에 없다 → 그 브랜드 상품은 후보에 항상 합친다. 그러면 최종 상위 k(산 상품 제외 포함,
+                # 제외 수 < candidate_n − k)는 정확 방식과 같다: 가산 없는 상품이 상위에 들려면 규칙 점수부터 상위여야 한다.
+                if (p["beta"] or {}).get(source, 0.0):
+                    b = ix.brands[hist if len(hist) else sess]
+                    b = b[b >= 0]
+                    if len(b):
+                        rows = np.union1d(rows, np.flatnonzero(ix.brands[sel] == np.bincount(b).argmax()))
+                src_ix = a.sources[source]
+                st_c = _z_global(v_text[rows], u_text, src_ix.mu["text"], src_ix.cov["text"])
+                si_c = _z_global(v_image[rows], u_image, src_ix.mu["image"], src_ix.cov["image"])
+                st, si = np.zeros(len(sel)), np.zeros(len(sel))     # 랭커 특성용 전체 길이 (후보 자리만 쓰인다)
+                st[rows], si[rows] = st_c, si_c
+                s = st_c + si_c
+                sel, kept = sel[rows], rows
+                self.candidate_index_used = f"faiss-{kind}"
+            else:
+                st, si = _z(v_text @ u_text), _z(v_image @ u_image)
+                s = st + si
+            personal.append(s)                                      # 재정렬 빈 자리 채우기용 (인기 · 브랜드 보정 전)
+            t_cand += time.perf_counter() - t
+            t = time.perf_counter()
+            if a is None:
+                pz = _popularity_z(db, source, ix.ids[sel], days) if (gamma or rk) else None
             if gamma:
-                s = s + gamma * pz
+                s = s + gamma * (pz if kept is None else pz[kept])
             beta = (p["beta"] or {}).get(source, 0.0)
             if beta:
                 b = ix.brands[hist if len(hist) else sess]
@@ -292,7 +391,6 @@ class UME(Recommender):
                     top = np.bincount(b).argmax()
                     s = s + float(beta) * (ix.brands[sel] == top)
             pers = personal[-1]
-            sel0, kept = sel, None                                  # 제외 전 데이터셋 전체 (랭커 특성은 이 순번으로)
             if (p["exclude_purchased"] or {}).get(source):          # 이미 산 상품은 후보에서 뺀다 (점수 계산 뒤라 표준화 · 캐시는 그대로)
                 bought = db.scalars(select(Event.item_id).join(Item, Item.id == Event.item_id).distinct()
                                     .where(Event.user_id == user_id, Event.type == "purchase", Item.source == source)).all()
@@ -304,7 +402,7 @@ class UME(Recommender):
                 if not keep.all():
                     sel, s, pers = sel[keep], s[keep], pers[keep]
                     personal[-1] = pers
-                    kept = np.flatnonzero(keep)
+                    kept = np.flatnonzero(keep) if kept is None else kept[keep]
             if rk:
                 n_rk = len(self.ranker_sources)
                 s = self._rerank_with_ranker(db, user_id, source, rk, s, kept, sel0, st, si, pz, ix, len(hist))
@@ -324,8 +422,9 @@ class UME(Recommender):
         t = time.perf_counter()
         s, g, all_ids = np.concatenate(scores), np.concatenate(groups), np.concatenate(ids)
         self.score_basis = "ranker_probability" if self.ranker_sources else "ume_zscore"
+        subset = self.candidate_index_used != "exact"
         if len(scores) > 1:                                         # 여러 데이터셋: 카탈로그 비율대로 섞기
-            s = rank_percentile(s[None, :], g)[0]
+            s = _pct_full(s, g, n_full) if subset else rank_percentile(s[None, :], g)[0]
             self.score_basis = "rank_percentile"
         rr = p["rerank"]
         k = min(k, len(s))
@@ -337,7 +436,7 @@ class UME(Recommender):
         if rr is not None:                                          # 재정렬: 같은 소분류가 몰리지 않게 · 같은 옷은 한 번
             pers = np.concatenate(personal)
             if len(scores) > 1:
-                pers = rank_percentile(pers[None, :], g)[0]
+                pers = _pct_full(pers, g, n_full) if subset else rank_percentile(pers[None, :], g)[0]
             top = diversify(top, k, np.concatenate(cats), np.concatenate(brands), rr, fill_scores=pers,
                             variants=np.concatenate(variants))
         self.timings = {"candidate_ms": t_cand * 1000, "ranking_ms": t_rank * 1000,

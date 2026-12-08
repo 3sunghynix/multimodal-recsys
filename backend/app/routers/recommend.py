@@ -135,6 +135,7 @@ def recommend(user_id: int, k: int | None = None,
         items=items,
         recommendations=recommendations,
         pipeline_latency=latency,
+        candidate_index=getattr(recommender, "candidate_index_used", None),
         session_context=SessionContext(
             recent_clicks=recent_clicks, session_interest=interest,
         ),

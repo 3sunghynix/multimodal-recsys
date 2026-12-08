@@ -15,6 +15,8 @@
 | 학습형 랭커 (H&M) | 규칙 상위 300개를 GBDT로 재정렬: MAP@12 **+36% · +18%** (두 분할 유의). 새 버전 `v1-g1-rk`로 등록 · 교체 | [추천모델설계.md](docs/project/추천모델설계.md) "학습형 랭커" |
 | DeepFM 랭커 (H&M) | PyTorch 직접 구현, 같은 특성 · 후보: MAP@12 **+40% · +19%** (GBDT와 같은 수준), 검증 AUC **0.768** (GBDT 0.769, 목표 ≥ 0.70) | [추천모델설계.md](docs/project/추천모델설계.md) "DeepFM 랭커" |
 | FAISS 색인 | 데이터셋별 HNSW · IVF-PQ. 정확 방식 대비 검색 일치율@10 **0.996**(HNSW), Stage-1 300개 재현율 **0.99**(IVF-PQ), p95 6ms 이하 | [검색.md](docs/project/검색.md) "FAISS 색인" |
+| Stage-1 FAISS 서빙 | 추천 후보 400개를 상품 타워 벡터 IVF-PQ 색인에서 추출 (정확 방식과 같은 규칙 · 테스트로 확인). 추천 API p50 **43 ~ 55ms**, 후보 단계 12 ~ 17ms | [추천모델설계.md](docs/project/추천모델설계.md) "Stage-1 FAISS 후보 서빙" |
+| ONNX (보너스 3) | DeepFM ONNX 변환: 출력 차이 6e-8, 후보 300개 추론 PyTorch 0.38ms · ONNX 0.44ms (작은 모델이라 이점 없음 → 서빙은 PyTorch) | [추천모델설계.md](docs/project/추천모델설계.md) "ONNX 변환" |
 | 추천 (서빙) | 세션 반영 · 소분류 다양성 재정렬(추천 상품 종류 +19%) · MAB 탐색 슬롯 · 색상 변형 묶기, 응답 p95 **46 ~ 59ms** (랭커 버전 H&M p95 111ms) | [추천모델설계.md](docs/project/추천모델설계.md), [MAB_탐색.md](docs/project/MAB_탐색.md) |
 | A/B (모의 고객 1만 명) | UME +1.6%p (p = 0.086), 브랜드충성 +13.2%p · 실용주의자 +6.0%p 유의 | [실제카탈로그_AB_파일럿.md](docs/project/실제카탈로그_AB_파일럿.md) |
 | 지속 학습 | 서버 지표 → runner → trainer → 후보 등록 자동 연결(CT 루프), 기존 모델과 MAP@12 · Recall@20 비교 (교체는 관리자) | [재학습.md](docs/project/재학습.md) |
@@ -115,6 +117,8 @@ docker compose exec api python -m scripts.register_ume --version v1-g1-rk --rank
 
 데모 데이터만 필요하면 `docker compose exec api python -m scripts.seed_sample` (브랜드 3 · 상품 30 · 고객 10).
 
+**실시간 시뮬레이터** (`simulator` 서비스, `docker compose up`에 포함): api에 운영 모델이 등록되면 가상 고객이 30초마다 추천 세션 · 검색을 돌려 search · view · click · add_to_cart · purchase 로그를 계속 만든다 (`docker compose logs -f simulator`). 끄기: `.env`의 `SIM_LIVE=0`. A/B 대량 실행 · 재학습 평가 중에는 꺼 둔다. 대량(고객 1만 · 로그 100만)은 [simulator/README.md](simulator/README.md)의 `server_run`.
+
 ### 3. 화면
 
 | 화면 | 주소 |
@@ -137,6 +141,8 @@ curl -X POST localhost:8000/models/<id>/activate -H "X-Admin-Key: $ADMIN_API_KEY
 
 ### 5. 테스트
 
+명세 지표(검색 MRR · NDCG@10, 추천 HitRate · NDCG · Coverage@50, Recall@300, AUC)의 정의와 계산: `src/evaluation/metrics.py` (`python -m src.evaluation.metrics`로 예시 실행).
+
 ```bash
 # 백엔드 (api 컨테이너. 대부분 SQLite로 돌고, 일부는 db 컨테이너가 떠 있어야 한다)
 docker compose run --rm -e REDIS_URL= api pytest -q
@@ -151,6 +157,7 @@ Docker 없이 백엔드만: `cd backend && pip install -r requirements-dev.txt &
 
 | 메서드 · 경로 | 기능 |
 |---|---|
+| `POST /api/search` · `GET /api/recommend?user_id=&top_n=` | **명세 경로** (2. 최종 결과물): 아래 두 API와 같은 결과. 검색은 JSON(`{"query", "image": base64, "top_k"}`) · multipart 모두, 기본 K = 10. 추천 user_id는 문자열(외부 id 또는 "U1234"), 기본 N = 10 |
 | `POST /search` | 통합 검색: 텍스트(한국어 · 영어) · 이미지 업로드 · 혼합, 데이터셋별 순위 결합, 미번역 단어 알림 |
 | `GET /search?q=` · `POST /search/image` | 텍스트 · 이미지 단독 검색 |
 | `GET /recommend/{user_id}?k=&session_id=` | 개인화 추천 (A/B 실험 중이면 그룹 모델, 아니면 운영 모델). 응답에 `request_id` · `position` · `impression_id` · 추천 사유 · 탐색 여부 · 단계별 응답 시간 |
