@@ -1,0 +1,1049 @@
+{
+  "kind": "real_catalog_ab_pilot",
+  "seed": 42,
+  "catalog_products": 106825,
+  "customers": 10000,
+  "comparison": {
+    "metric": "first_session_customer_click_rate",
+    "unit": "customer",
+    "kind": "synthetic_randomized_first_session",
+    "A": {
+      "customers": 3334,
+      "clicked_customers": 1167,
+      "rate": 0.3500299940011998,
+      "ci95": [
+        0.33402032955430316,
+        0.366384853754399
+      ]
+    },
+    "B": {
+      "customers": 3333,
+      "clicked_customers": 1167,
+      "rate": 0.3501350135013501,
+      "ci95": [
+        0.33412173642614834,
+        0.36649334753020285
+      ]
+    },
+    "difference_B_minus_A": 0.00010501950015034955,
+    "ci95": [
+      -0.022783983978245093,
+      0.022993978583117546
+    ],
+    "z": 0.008988575251773663,
+    "p_value": 0.9928282511560842,
+    "status": "test_computed",
+    "interpretation": "Overall pilot. Simulated customer behavior on real catalog products."
+  },
+  "by_persona": {
+    "brand_loyal": {
+      "comparison": {
+        "metric": "first_session_customer_click_rate",
+        "unit": "customer",
+        "kind": "synthetic_randomized_first_session",
+        "A": {
+          "customers": 400,
+          "clicked_customers": 74,
+          "rate": 0.185,
+          "ci95": [
+            0.15000697382952777,
+            0.22598577160107902
+          ]
+        },
+        "B": {
+          "customers": 400,
+          "clicked_customers": 148,
+          "rate": 0.37,
+          "ci95": [
+            0.3241319808189903,
+            0.4183412157079268
+          ]
+        },
+        "difference_B_minus_A": 0.185,
+        "ci95": [
+          0.1234881421405166,
+          0.24467734089826443
+        ],
+        "z": 5.843005657157387,
+        "p_value": 5.1267275875649204e-09,
+        "status": "test_computed",
+        "interpretation": "Per-persona breakdown, unadjusted for multiple comparisons."
+      },
+      "cold_start_customers": 0,
+      "ume_fallback_count": 0,
+      "comparisons": {
+        "C_vs_B": {
+          "metric": "first_session_customer_click_rate",
+          "unit": "customer",
+          "kind": "synthetic_randomized_first_session",
+          "A": {
+            "customers": 400,
+            "clicked_customers": 148,
+            "rate": 0.37,
+            "ci95": [
+              0.3241319808189903,
+              0.4183412157079268
+            ]
+          },
+          "B": {
+            "customers": 400,
+            "clicked_customers": 139,
+            "rate": 0.3475,
+            "ci95": [
+              0.3024860405122664,
+              0.39541520925969403
+            ]
+          },
+          "difference_B_minus_A": -0.02250000000000002,
+          "ci95": [
+            -0.08855399068098484,
+            0.04383055451290711
+          ],
+          "z": -0.6634189490803685,
+          "p_value": 0.5070622731612062,
+          "status": "test_computed",
+          "interpretation": "Per-persona breakdown, unadjusted for multiple comparisons.",
+          "arms": {
+            "A": "B",
+            "B": "C"
+          }
+        },
+        "C_vs_A": {
+          "metric": "first_session_customer_click_rate",
+          "unit": "customer",
+          "kind": "synthetic_randomized_first_session",
+          "A": {
+            "customers": 400,
+            "clicked_customers": 74,
+            "rate": 0.185,
+            "ci95": [
+              0.15000697382952777,
+              0.22598577160107902
+            ]
+          },
+          "B": {
+            "customers": 400,
+            "clicked_customers": 139,
+            "rate": 0.3475,
+            "ci95": [
+              0.3024860405122664,
+              0.39541520925969403
+            ]
+          },
+          "difference_B_minus_A": 0.16249999999999998,
+          "ci95": [
+            0.10162233560246306,
+            0.22183278317227015
+          ],
+          "z": 5.199355319908018,
+          "p_value": 1.9998091675697257e-07,
+          "status": "test_computed",
+          "interpretation": "Per-persona breakdown, unadjusted for multiple comparisons.",
+          "arms": {
+            "A": "A",
+            "B": "C"
+          }
+        }
+      }
+    },
+    "careful_explorer": {
+      "comparison": {
+        "metric": "first_session_customer_click_rate",
+        "unit": "customer",
+        "kind": "synthetic_randomized_first_session",
+        "A": {
+          "customers": 567,
+          "clicked_customers": 238,
+          "rate": 0.41975308641975306,
+          "ci95": [
+            0.3798045447526512,
+            0.46078166601767784
+          ]
+        },
+        "B": {
+          "customers": 566,
+          "clicked_customers": 207,
+          "rate": 0.3657243816254417,
+          "ci95": [
+            0.32707462581621605,
+            0.4061845155692334
+          ]
+        },
+        "difference_B_minus_A": -0.05402870479431138,
+        "ci95": [
+          -0.11039490005295927,
+          0.0028299657852734264
+        ],
+        "z": -1.8619372129076852,
+        "p_value": 0.06261194091518754,
+        "status": "test_computed",
+        "interpretation": "Per-persona breakdown, unadjusted for multiple comparisons."
+      },
+      "cold_start_customers": 0,
+      "ume_fallback_count": 0,
+      "comparisons": {
+        "C_vs_B": {
+          "metric": "first_session_customer_click_rate",
+          "unit": "customer",
+          "kind": "synthetic_randomized_first_session",
+          "A": {
+            "customers": 566,
+            "clicked_customers": 207,
+            "rate": 0.3657243816254417,
+            "ci95": [
+              0.32707462581621605,
+              0.4061845155692334
+            ]
+          },
+          "B": {
+            "customers": 567,
+            "clicked_customers": 219,
+            "rate": 0.3862433862433862,
+            "ci95": [
+              0.34706057001251445,
+              0.42695724525531464
+            ]
+          },
+          "difference_B_minus_A": 0.020519004617944536,
+          "ci95": [
+            -0.03580430784263288,
+            0.07665653163647249
+          ],
+          "z": 0.7129457471924675,
+          "p_value": 0.47587932933253174,
+          "status": "test_computed",
+          "interpretation": "Per-persona breakdown, unadjusted for multiple comparisons.",
+          "arms": {
+            "A": "B",
+            "B": "C"
+          }
+        },
+        "C_vs_A": {
+          "metric": "first_session_customer_click_rate",
+          "unit": "customer",
+          "kind": "synthetic_randomized_first_session",
+          "A": {
+            "customers": 567,
+            "clicked_customers": 238,
+            "rate": 0.41975308641975306,
+            "ci95": [
+              0.3798045447526512,
+              0.46078166601767784
+            ]
+          },
+          "B": {
+            "customers": 567,
+            "clicked_customers": 219,
+            "rate": 0.3862433862433862,
+            "ci95": [
+              0.34706057001251445,
+              0.42695724525531464
+            ]
+          },
+          "difference_B_minus_A": -0.03350970017636684,
+          "ci95": [
+            -0.09024273668601894,
+            0.023529797515770667
+          ],
+          "z": -1.1502909258795417,
+          "p_value": 0.250024066938049,
+          "status": "test_computed",
+          "interpretation": "Per-persona breakdown, unadjusted for multiple comparisons.",
+          "arms": {
+            "A": "A",
+            "B": "C"
+          }
+        }
+      }
+    },
+    "impulse_buyer": {
+      "comparison": {
+        "metric": "first_session_customer_click_rate",
+        "unit": "customer",
+        "kind": "synthetic_randomized_first_session",
+        "A": {
+          "customers": 267,
+          "clicked_customers": 219,
+          "rate": 0.8202247191011236,
+          "ci95": [
+            0.7697256688956426,
+            0.8616400043826407
+          ]
+        },
+        "B": {
+          "customers": 267,
+          "clicked_customers": 183,
+          "rate": 0.6853932584269663,
+          "ci95": [
+            0.627398809704337,
+            0.7381286853515112
+          ]
+        },
+        "difference_B_minus_A": -0.1348314606741573,
+        "ci95": [
+          -0.2060956307569634,
+          -0.061816535319338894
+        ],
+        "z": -3.611379572295986,
+        "p_value": 0.00030457250846221924,
+        "status": "test_computed",
+        "interpretation": "Per-persona breakdown, unadjusted for multiple comparisons."
+      },
+      "cold_start_customers": 0,
+      "ume_fallback_count": 0,
+      "comparisons": {
+        "C_vs_B": {
+          "metric": "first_session_customer_click_rate",
+          "unit": "customer",
+          "kind": "synthetic_randomized_first_session",
+          "A": {
+            "customers": 267,
+            "clicked_customers": 183,
+            "rate": 0.6853932584269663,
+            "ci95": [
+              0.627398809704337,
+              0.7381286853515112
+            ]
+          },
+          "B": {
+            "customers": 266,
+            "clicked_customers": 197,
+            "rate": 0.7406015037593985,
+            "ci95": [
+              0.684768098879351,
+              0.7895845100911416
+            ]
+          },
+          "difference_B_minus_A": 0.05520824533243218,
+          "ci95": [
+            -0.021592759566028172,
+            0.131120635572348
+          ],
+          "z": 1.408725850507254,
+          "p_value": 0.1589162480129479,
+          "status": "test_computed",
+          "interpretation": "Per-persona breakdown, unadjusted for multiple comparisons.",
+          "arms": {
+            "A": "B",
+            "B": "C"
+          }
+        },
+        "C_vs_A": {
+          "metric": "first_session_customer_click_rate",
+          "unit": "customer",
+          "kind": "synthetic_randomized_first_session",
+          "A": {
+            "customers": 267,
+            "clicked_customers": 219,
+            "rate": 0.8202247191011236,
+            "ci95": [
+              0.7697256688956426,
+              0.8616400043826407
+            ]
+          },
+          "B": {
+            "customers": 266,
+            "clicked_customers": 197,
+            "rate": 0.7406015037593985,
+            "ci95": [
+              0.684768098879351,
+              0.7895845100911416
+            ]
+          },
+          "difference_B_minus_A": -0.07962321534172512,
+          "ci95": [
+            -0.1491400834778024,
+            -0.009270610692350023
+          ],
+          "z": -2.2205480160840834,
+          "p_value": 0.026381590067721374,
+          "status": "test_computed",
+          "interpretation": "Per-persona breakdown, unadjusted for multiple comparisons.",
+          "arms": {
+            "A": "A",
+            "B": "C"
+          }
+        }
+      }
+    },
+    "practical": {
+      "comparison": {
+        "metric": "first_session_customer_click_rate",
+        "unit": "customer",
+        "kind": "synthetic_randomized_first_session",
+        "A": {
+          "customers": 600,
+          "clicked_customers": 97,
+          "rate": 0.16166666666666665,
+          "ci95": [
+            0.1343769363922438,
+            0.1932611479603603
+          ]
+        },
+        "B": {
+          "customers": 600,
+          "clicked_customers": 115,
+          "rate": 0.19166666666666668,
+          "ci95": [
+            0.16217235781384298,
+            0.22508402447793918
+          ]
+        },
+        "difference_B_minus_A": 0.030000000000000027,
+        "ci95": [
+          -0.013221817441233435,
+          0.07314451508056811
+        ],
+        "z": 1.3624379286648332,
+        "p_value": 0.17305972069577538,
+        "status": "test_computed",
+        "interpretation": "Per-persona breakdown, unadjusted for multiple comparisons."
+      },
+      "cold_start_customers": 0,
+      "ume_fallback_count": 0,
+      "comparisons": {
+        "C_vs_B": {
+          "metric": "first_session_customer_click_rate",
+          "unit": "customer",
+          "kind": "synthetic_randomized_first_session",
+          "A": {
+            "customers": 600,
+            "clicked_customers": 115,
+            "rate": 0.19166666666666668,
+            "ci95": [
+              0.16217235781384298,
+              0.22508402447793918
+            ]
+          },
+          "B": {
+            "customers": 600,
+            "clicked_customers": 84,
+            "rate": 0.14,
+            "ci95": [
+              0.11451983471668892,
+              0.17006059001317564
+            ]
+          },
+          "difference_B_minus_A": -0.051666666666666666,
+          "ci95": [
+            -0.09368997717347309,
+            -0.009553090154501509
+          ],
+          "z": -2.40607266903624,
+          "p_value": 0.016125056807323863,
+          "status": "test_computed",
+          "interpretation": "Per-persona breakdown, unadjusted for multiple comparisons.",
+          "arms": {
+            "A": "B",
+            "B": "C"
+          }
+        },
+        "C_vs_A": {
+          "metric": "first_session_customer_click_rate",
+          "unit": "customer",
+          "kind": "synthetic_randomized_first_session",
+          "A": {
+            "customers": 600,
+            "clicked_customers": 97,
+            "rate": 0.16166666666666665,
+            "ci95": [
+              0.1343769363922438,
+              0.1932611479603603
+            ]
+          },
+          "B": {
+            "customers": 600,
+            "clicked_customers": 84,
+            "rate": 0.14,
+            "ci95": [
+              0.11451983471668892,
+              0.17006059001317564
+            ]
+          },
+          "difference_B_minus_A": -0.02166666666666664,
+          "ci95": [
+            -0.062255459098598025,
+            0.018933437402054484
+          ],
+          "z": -1.048594549337899,
+          "p_value": 0.29436476557557334,
+          "status": "test_computed",
+          "interpretation": "Per-persona breakdown, unadjusted for multiple comparisons.",
+          "arms": {
+            "A": "A",
+            "B": "C"
+          }
+        }
+      }
+    },
+    "trendsetter": {
+      "comparison": {
+        "metric": "first_session_customer_click_rate",
+        "unit": "customer",
+        "kind": "synthetic_randomized_first_session",
+        "A": {
+          "customers": 400,
+          "clicked_customers": 270,
+          "rate": 0.675,
+          "ci95": [
+            0.6276239644145414,
+            0.7190467325684549
+          ]
+        },
+        "B": {
+          "customers": 400,
+          "clicked_customers": 234,
+          "rate": 0.585,
+          "ci95": [
+            0.5361289851942794,
+            0.6322539247688901
+          ]
+        },
+        "difference_B_minus_A": -0.09000000000000008,
+        "ci95": [
+          -0.1557912664272238,
+          -0.02308645761986171
+        ],
+        "z": -2.636248650982483,
+        "p_value": 0.008382827879988763,
+        "status": "test_computed",
+        "interpretation": "Per-persona breakdown, unadjusted for multiple comparisons."
+      },
+      "cold_start_customers": 0,
+      "ume_fallback_count": 0,
+      "comparisons": {
+        "C_vs_B": {
+          "metric": "first_session_customer_click_rate",
+          "unit": "customer",
+          "kind": "synthetic_randomized_first_session",
+          "A": {
+            "customers": 400,
+            "clicked_customers": 234,
+            "rate": 0.585,
+            "ci95": [
+              0.5361289851942794,
+              0.6322539247688901
+            ]
+          },
+          "B": {
+            "customers": 400,
+            "clicked_customers": 227,
+            "rate": 0.5675,
+            "ci95": [
+              0.5185345773355028,
+              0.6151812629293671
+            ]
+          },
+          "difference_B_minus_A": -0.01749999999999996,
+          "ci95": [
+            -0.08554811549761521,
+            0.050777953416021496
+          ],
+          "z": -0.5008327518369269,
+          "p_value": 0.6164888334819815,
+          "status": "test_computed",
+          "interpretation": "Per-persona breakdown, unadjusted for multiple comparisons.",
+          "arms": {
+            "A": "B",
+            "B": "C"
+          }
+        },
+        "C_vs_A": {
+          "metric": "first_session_customer_click_rate",
+          "unit": "customer",
+          "kind": "synthetic_randomized_first_session",
+          "A": {
+            "customers": 400,
+            "clicked_customers": 270,
+            "rate": 0.675,
+            "ci95": [
+              0.6276239644145414,
+              0.7190467325684549
+            ]
+          },
+          "B": {
+            "customers": 400,
+            "clicked_customers": 227,
+            "rate": 0.5675,
+            "ci95": [
+              0.5185345773355028,
+              0.6151812629293671
+            ]
+          },
+          "difference_B_minus_A": -0.10750000000000004,
+          "ci95": [
+            -0.17336142472395993,
+            -0.04028399310927433
+          ],
+          "z": -3.1341078734805294,
+          "p_value": 0.0017237747329733155,
+          "status": "test_computed",
+          "interpretation": "Per-persona breakdown, unadjusted for multiple comparisons.",
+          "arms": {
+            "A": "A",
+            "B": "C"
+          }
+        }
+      }
+    },
+    "value_seeker": {
+      "comparison": {
+        "metric": "first_session_customer_click_rate",
+        "unit": "customer",
+        "kind": "synthetic_randomized_first_session",
+        "A": {
+          "customers": 600,
+          "clicked_customers": 120,
+          "rate": 0.2,
+          "ci95": [
+            0.1699473686822437,
+            0.23386965192597675
+          ]
+        },
+        "B": {
+          "customers": 600,
+          "clicked_customers": 152,
+          "rate": 0.25333333333333335,
+          "ci95": [
+            0.22017772693261672,
+            0.28962737890080903
+          ]
+        },
+        "difference_B_minus_A": 0.053333333333333344,
+        "ci95": [
+          0.005936629256086991,
+          0.1004546490277724
+        ],
+        "z": 2.2063893940587667,
+        "p_value": 0.027356746997531736,
+        "status": "test_computed",
+        "interpretation": "Per-persona breakdown, unadjusted for multiple comparisons."
+      },
+      "cold_start_customers": 0,
+      "ume_fallback_count": 0,
+      "comparisons": {
+        "C_vs_B": {
+          "metric": "first_session_customer_click_rate",
+          "unit": "customer",
+          "kind": "synthetic_randomized_first_session",
+          "A": {
+            "customers": 600,
+            "clicked_customers": 152,
+            "rate": 0.25333333333333335,
+            "ci95": [
+              0.22017772693261672,
+              0.28962737890080903
+            ]
+          },
+          "B": {
+            "customers": 600,
+            "clicked_customers": 110,
+            "rate": 0.18333333333333332,
+            "ci95": [
+              0.15441978800443007,
+              0.2162759559709137
+            ]
+          },
+          "difference_B_minus_A": -0.07000000000000003,
+          "ci95": [
+            -0.11640313402282809,
+            -0.023261251385587337
+          ],
+          "z": -2.9348631045427482,
+          "p_value": 0.0033369487214992637,
+          "status": "test_computed",
+          "interpretation": "Per-persona breakdown, unadjusted for multiple comparisons.",
+          "arms": {
+            "A": "B",
+            "B": "C"
+          }
+        },
+        "C_vs_A": {
+          "metric": "first_session_customer_click_rate",
+          "unit": "customer",
+          "kind": "synthetic_randomized_first_session",
+          "A": {
+            "customers": 600,
+            "clicked_customers": 120,
+            "rate": 0.2,
+            "ci95": [
+              0.1699473686822437,
+              0.23386965192597675
+            ]
+          },
+          "B": {
+            "customers": 600,
+            "clicked_customers": 110,
+            "rate": 0.18333333333333332,
+            "ci95": [
+              0.15441978800443007,
+              0.2162759559709137
+            ]
+          },
+          "difference_B_minus_A": -0.01666666666666669,
+          "ci95": [
+            -0.06119919887710092,
+            0.027924554838950434
+          ],
+          "z": -0.7333998856018511,
+          "p_value": 0.4633145689590524,
+          "status": "test_computed",
+          "interpretation": "Per-persona breakdown, unadjusted for multiple comparisons.",
+          "arms": {
+            "A": "A",
+            "B": "C"
+          }
+        }
+      }
+    },
+    "window_shopper": {
+      "comparison": {
+        "metric": "first_session_customer_click_rate",
+        "unit": "customer",
+        "kind": "synthetic_randomized_first_session",
+        "A": {
+          "customers": 500,
+          "clicked_customers": 149,
+          "rate": 0.298,
+          "ci95": [
+            0.2595732118784324,
+            0.3395070216680347
+          ]
+        },
+        "B": {
+          "customers": 500,
+          "clicked_customers": 128,
+          "rate": 0.256,
+          "ci95": [
+            0.21970770819171886,
+            0.2960129699535187
+          ]
+        },
+        "difference_B_minus_A": -0.04199999999999998,
+        "ci95": [
+          -0.09713586212664252,
+          0.013476623994625347
+        ],
+        "z": -1.4839192255500016,
+        "p_value": 0.13783035079408087,
+        "status": "test_computed",
+        "interpretation": "Per-persona breakdown, unadjusted for multiple comparisons."
+      },
+      "cold_start_customers": 785,
+      "ume_fallback_count": 255,
+      "comparisons": {
+        "C_vs_B": {
+          "metric": "first_session_customer_click_rate",
+          "unit": "customer",
+          "kind": "synthetic_randomized_first_session",
+          "A": {
+            "customers": 500,
+            "clicked_customers": 128,
+            "rate": 0.256,
+            "ci95": [
+              0.21970770819171886,
+              0.2960129699535187
+            ]
+          },
+          "B": {
+            "customers": 500,
+            "clicked_customers": 143,
+            "rate": 0.286,
+            "ci95": [
+              0.24814005321609287,
+              0.3271231645014515
+            ]
+          },
+          "difference_B_minus_A": 0.02999999999999997,
+          "ci95": [
+            -0.025085509301280617,
+            0.08484747125721359
+          ],
+          "z": 1.067192708882358,
+          "p_value": 0.28588482429267753,
+          "status": "test_computed",
+          "interpretation": "Per-persona breakdown, unadjusted for multiple comparisons.",
+          "arms": {
+            "A": "B",
+            "B": "C"
+          }
+        },
+        "C_vs_A": {
+          "metric": "first_session_customer_click_rate",
+          "unit": "customer",
+          "kind": "synthetic_randomized_first_session",
+          "A": {
+            "customers": 500,
+            "clicked_customers": 149,
+            "rate": 0.298,
+            "ci95": [
+              0.2595732118784324,
+              0.3395070216680347
+            ]
+          },
+          "B": {
+            "customers": 500,
+            "clicked_customers": 143,
+            "rate": 0.286,
+            "ci95": [
+              0.24814005321609287,
+              0.3271231645014515
+            ]
+          },
+          "difference_B_minus_A": -0.01200000000000001,
+          "ci95": [
+            -0.06818014256150462,
+            0.04428261457993303
+          ],
+          "z": -0.4172950141806102,
+          "p_value": 0.6764626349048525,
+          "status": "test_computed",
+          "interpretation": "Per-persona breakdown, unadjusted for multiple comparisons.",
+          "arms": {
+            "A": "A",
+            "B": "C"
+          }
+        }
+      }
+    }
+  },
+  "groups": {
+    "A": {
+      "view": 33340,
+      "click": 1613,
+      "add_to_cart": 224,
+      "purchase": 89,
+      "search": 3334
+    },
+    "B": {
+      "view": 33330,
+      "click": 1536,
+      "add_to_cart": 220,
+      "purchase": 94,
+      "search": 3333
+    },
+    "C": {
+      "view": 33330,
+      "click": 1483,
+      "add_to_cart": 175,
+      "purchase": 77,
+      "search": 3333
+    }
+  },
+  "distinct_recommended_items": {
+    "A": 10,
+    "B": 8002,
+    "C": 7932
+  },
+  "cold_start_customers": 785,
+  "ume_fallback_count": 255,
+  "ume_requests": 3333,
+  "search_types": {
+    "text": 7465,
+    "image": 2535
+  },
+  "excluded_recommendations": 0,
+  "comparisons": {
+    "B_vs_A": {
+      "metric": "first_session_customer_click_rate",
+      "unit": "customer",
+      "kind": "synthetic_randomized_first_session",
+      "A": {
+        "customers": 3334,
+        "clicked_customers": 1167,
+        "rate": 0.3500299940011998,
+        "ci95": [
+          0.33402032955430316,
+          0.366384853754399
+        ]
+      },
+      "B": {
+        "customers": 3333,
+        "clicked_customers": 1167,
+        "rate": 0.3501350135013501,
+        "ci95": [
+          0.33412173642614834,
+          0.36649334753020285
+        ]
+      },
+      "difference_B_minus_A": 0.00010501950015034955,
+      "ci95": [
+        -0.022783983978245093,
+        0.022993978583117546
+      ],
+      "z": 0.008988575251773663,
+      "p_value": 0.9928282511560842,
+      "status": "test_computed",
+      "interpretation": "Overall pilot. Simulated customer behavior on real catalog products."
+    },
+    "C_vs_B": {
+      "metric": "first_session_customer_click_rate",
+      "unit": "customer",
+      "kind": "synthetic_randomized_first_session",
+      "A": {
+        "customers": 3333,
+        "clicked_customers": 1167,
+        "rate": 0.3501350135013501,
+        "ci95": [
+          0.33412173642614834,
+          0.36649334753020285
+        ]
+      },
+      "B": {
+        "customers": 3333,
+        "clicked_customers": 1119,
+        "rate": 0.3357335733573357,
+        "ci95": [
+          0.3198983804136894,
+          0.3519469818808097
+        ]
+      },
+      "difference_B_minus_A": -0.014401440144014399,
+      "ci95": [
+        -0.037168706729224565,
+        0.008386707183845349
+      ],
+      "z": -1.2385077363538366,
+      "p_value": 0.21552785528795262,
+      "status": "test_computed",
+      "interpretation": "Overall pilot. Simulated customer behavior on real catalog products.",
+      "arms": {
+        "A": "B",
+        "B": "C"
+      }
+    },
+    "C_vs_A": {
+      "metric": "first_session_customer_click_rate",
+      "unit": "customer",
+      "kind": "synthetic_randomized_first_session",
+      "A": {
+        "customers": 3334,
+        "clicked_customers": 1167,
+        "rate": 0.3500299940011998,
+        "ci95": [
+          0.33402032955430316,
+          0.366384853754399
+        ]
+      },
+      "B": {
+        "customers": 3333,
+        "clicked_customers": 1119,
+        "rate": 0.3357335733573357,
+        "ci95": [
+          0.3198983804136894,
+          0.3519469818808097
+        ]
+      },
+      "difference_B_minus_A": -0.01429642064386405,
+      "ci95": [
+        -0.03706119108218216,
+        0.00848918822777429
+      ],
+      "z": -1.229612474501717,
+      "p_value": 0.218842256436162,
+      "status": "test_computed",
+      "interpretation": "Overall pilot. Simulated customer behavior on real catalog products.",
+      "arms": {
+        "A": "A",
+        "B": "C"
+      }
+    }
+  },
+  "mab": {
+    "exploration_slots": 6666,
+    "distinct_exploration_items": 2082,
+    "exploration_views": 6666,
+    "exploration_clicks": 268,
+    "exploration_ctr": 0.04020402040204021,
+    "exploit_ctr_in_c": 0.045567056705670565,
+    "new_item_slots": 3568,
+    "new_items_shown": 183,
+    "new_items_shown_in_other_arms": 13
+  },
+  "arms": "ABC",
+  "batches": [
+    {
+      "batch": 0,
+      "customers": 1000,
+      "exploration_views": 620,
+      "exploration_clicks": 29,
+      "exploration_ctr": 0.0467741935483871,
+      "c_ctr": 0.048709677419354835
+    },
+    {
+      "batch": 1,
+      "customers": 1000,
+      "exploration_views": 654,
+      "exploration_clicks": 26,
+      "exploration_ctr": 0.039755351681957186,
+      "c_ctr": 0.046483180428134555
+    },
+    {
+      "batch": 2,
+      "customers": 1000,
+      "exploration_views": 678,
+      "exploration_clicks": 33,
+      "exploration_ctr": 0.048672566371681415,
+      "c_ctr": 0.04336283185840708
+    },
+    {
+      "batch": 3,
+      "customers": 1000,
+      "exploration_views": 640,
+      "exploration_clicks": 17,
+      "exploration_ctr": 0.0265625,
+      "c_ctr": 0.040625
+    },
+    {
+      "batch": 4,
+      "customers": 1000,
+      "exploration_views": 682,
+      "exploration_clicks": 23,
+      "exploration_ctr": 0.03372434017595308,
+      "c_ctr": 0.04398826979472141
+    },
+    {
+      "batch": 5,
+      "customers": 1000,
+      "exploration_views": 668,
+      "exploration_clicks": 32,
+      "exploration_ctr": 0.04790419161676647,
+      "c_ctr": 0.04221556886227545
+    },
+    {
+      "batch": 6,
+      "customers": 1000,
+      "exploration_views": 702,
+      "exploration_clicks": 30,
+      "exploration_ctr": 0.042735042735042736,
+      "c_ctr": 0.04985754985754986
+    },
+    {
+      "batch": 7,
+      "customers": 1000,
+      "exploration_views": 662,
+      "exploration_clicks": 22,
+      "exploration_ctr": 0.03323262839879154,
+      "c_ctr": 0.04622356495468278
+    },
+    {
+      "batch": 8,
+      "customers": 1000,
+      "exploration_views": 708,
+      "exploration_clicks": 29,
+      "exploration_ctr": 0.04096045197740113,
+      "c_ctr": 0.03785310734463277
+    },
+    {
+      "batch": 9,
+      "customers": 1000,
+      "exploration_views": 652,
+      "exploration_clicks": 27,
+      "exploration_ctr": 0.04141104294478527,
+      "c_ctr": 0.046012269938650305
+    }
+  ],
+  "new_items": 200,
+  "elapsed_seconds": 4648.2,
+  "seconds_per_customer": 0.465
+}
