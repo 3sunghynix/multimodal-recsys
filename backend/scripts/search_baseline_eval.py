@@ -134,18 +134,35 @@ def p95(xs: list[float]) -> float:
 
 
 def latency(base: str, warmup: int = 10, n: int = 100) -> dict:
-    """명세 조건: warm-up 10회 → 100회 단건 호출, p95. 질의 40개를 차례로 돌려 쓴다."""
+    """명세 조건: warm-up 10회 → 100회 단건 호출, p95. 질의 40개를 차례로 돌려 쓴다.
+
+    원인을 보려고 호출마다 (서버 지연, 사용한 색인, Query Understanding 필터 여부)를 남기고 그룹별 p95도 낸다."""
     qs = [q for q, _ in QUERIES]
     for i in range(warmup):
         post_search(base, qs[i % len(qs)])
-    server, client, index = [], [], {}
+    calls = []
     for i in range(n):
         out, ms = post_search(base, qs[i % len(qs)])
-        server.append(float(out.get("latency_ms") or 0.0))
-        client.append(ms)
-        index[out.get("index", "exact")] = index.get(out.get("index", "exact"), 0) + 1
-    return {"warmup": warmup, "calls": n, "server_p95_ms": p95(server), "client_p95_ms": p95(client),
+        calls.append({"query": qs[i % len(qs)], "server_ms": float(out.get("latency_ms") or 0.0),
+                      "client_ms": round(ms, 1), "index": out.get("index", "exact"),
+                      "filtered": bool(out.get("parsed_query"))})
+    server = [c["server_ms"] for c in calls]
+    groups = {}
+    for key, pick in (("filtered", lambda c: c["filtered"]), ("unfiltered", lambda c: not c["filtered"])):
+        xs = [c["server_ms"] for c in calls if pick(c)]
+        if xs:
+            groups[key] = {"calls": len(xs), "p50_ms": round(float(np.median(xs)), 1), "p95_ms": p95(xs)}
+    index = {}
+    for c in calls:
+        index[c["index"]] = index.get(c["index"], 0) + 1
+    by_query = {}
+    for c in calls:
+        by_query.setdefault(c["query"], []).append(c["server_ms"])
+    slowest = sorted(((q, round(float(np.median(v)), 1)) for q, v in by_query.items()), key=lambda x: -x[1])[:5]
+    return {"warmup": warmup, "calls": n, "server_p95_ms": p95(server),
+            "client_p95_ms": p95([c["client_ms"] for c in calls]),
             "server_p50_ms": round(float(np.median(server)), 1), "target_p95_ms": 200, "index_used": index,
+            "by_filter": groups, "slowest_queries_median_ms": slowest,
             "condition": "single request, sequential, same machine as api"}
 
 
@@ -288,6 +305,9 @@ def main(argv=None) -> dict:
     if "latency" in result:
         L = result["latency"]
         print(f"지연 p95: 서버 {L['server_p95_ms']}ms · 왕복 {L['client_p95_ms']}ms (목표 200ms, 색인 {L['index_used']})")
+        for g, v in L["by_filter"].items():
+            print(f"  {g}: {v['calls']}회 · p50 {v['p50_ms']}ms · p95 {v['p95_ms']}ms")
+        print(f"  가장 느린 질의(중앙값): {L['slowest_queries_median_ms']}")
     if extra["failed"]:
         print(f"실패 질의 {len(extra['failed'])}개: {extra['failed'][:3]}")
     a.out.parent.mkdir(parents=True, exist_ok=True)
