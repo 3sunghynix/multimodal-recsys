@@ -85,8 +85,8 @@ class PersonaBehavior:
                     self.stats["unknown_items"] += 1
                 out[position] = []
                 continue
-            score, _ = preference_score(c, item, self.products, spec, self.taste)
-            probs = {"click": click_probability(score, self.config, spec),
+            score, _, click_spec = preference_score(c, item, self.products, spec, self.taste)
+            probs = {"click": click_probability(score, self.config, click_spec),
                      "add_to_cart": overrides.get("cart_probability", self.config["behavior"]["add_to_cart"]["probability"]),
                      "purchase": overrides.get("purchase_probability", self.config["behavior"]["purchase"]["probability"])}
             done = []

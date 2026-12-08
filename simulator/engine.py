@@ -26,7 +26,55 @@ def customer_category_plan(data, minimum):
     return setup, categories
 
 
+def assign_preference_classes(customers, config):
+    """보정본(시뮬레이터_보정결과.md 9절 제안 1): 선호는 잠재 클래스 비율로 고객마다 뽑고, 페르소나는 행동량에만 쓴다.
+    config에 preference_classes가 없으면 아무것도 하지 않는다 (기존 설정 그대로). 페르소나와 독립으로 뽑는다(가정)."""
+    classes = config.get("preference_classes")
+    if not classes:
+        return customers
+    for cust in customers:
+        # 출처별 클래스(source 필드)가 있으면 고객 데이터셋의 클래스 안에서만 뽑는다 (#103 리뷰 1)
+        src = customer_source(cust)
+        pool = [c for c in classes if c.get("source") in (None, src)] or classes
+        shares = np.array([c["share"] for c in pool], float)
+        shares /= shares.sum()
+        rng = np.random.default_rng(derived_seed(config["pilot"]["seed"], "preference_class", cust["customer_id"]))
+        c = pool[int(rng.choice(len(pool), p=shares))]
+        cust.update(preference_class=c["id"], preference_weights=dict(c["weights"]),
+                    preference_strength=float(c["strength"]))
+    return customers
+
+
+def customer_source(customer):
+    """고객의 데이터셋 (실제 이력 'hm:123' 또는 초기 이력 상품 키 'hm:…'). 모르면 None."""
+    real = customer.get("real_customer")
+    if real:
+        return real.split(":", 1)[0]
+    keys = customer.get("initial_purchase_keys") or []
+    return keys[0].split(":", 1)[0] if keys and ":" in str(keys[0]) else None
+
+
+def effective_preferences(customer, spec):
+    """(선호 가중치, 클릭 확률에 넘길 페르소나 spec). 고객에게 선호 클래스가 있으면 그 가중치 · 강도를 쓴다.
+    페르소나에 출처별 가중치(preference_weights_by_source)가 있으면 고객 데이터셋의 값을 쓴다."""
+    if "preference_weights" not in customer:
+        by_src = spec.get("preference_weights_by_source") or {}
+        return by_src.get(customer_source(customer), spec["preference_weights"]), spec
+    spec = dict(spec)
+    spec["behavior_overrides"] = {**spec.get("behavior_overrides", {}),
+                                  "click_preference_strength": customer["preference_strength"]}
+    return customer["preference_weights"], spec
+
+
 def make_customers(data, config, count=None, history_size=10):
+    customers, skipped = _make_customers(data, config, count, history_size)
+    return assign_preference_classes(customers, config), skipped
+
+
+def _make_customers(data, config, count=None, history_size=10):
+    if config["pilot"].get("customer_source") == "real_profiles":
+        from .calibrate import make_real_customers         # 실제 고객 이력 표본 (시뮬레이터_보정계획.md 6절)
+        return make_real_customers(data, config, count)
     if type(history_size) is not int or not 3 <= history_size <= 50:
         raise ValueError("history_size must be 3..50 (local pilot proposal)")
     if count is not None and (type(count) is not int or count <= 0):
@@ -93,11 +141,13 @@ def make_customers(data, config, count=None, history_size=10):
             weights = features["price_affinity"]["budget_sampling_weights"]
             q = float(specs[persona].get("budget_quantile", rng.choice(quantiles, p=weights)))
             budget = float(pool.price.quantile(q))
+            reference_price = float(pool.price.median())
             customers.append({"customer_id": cid, "source": "sim", "persona": persona,
                               "preferred_category": category, "category_sampling_probability": float(probabilities[plan.index(selection)]),
                               "category_sampling_rule": category_rule,
                               "preferred_brands": chosen,
-                              "budget": budget, "budget_quantile": q, "initial_purchase_keys": history,
+                              "budget": budget, "budget_quantile": q, "reference_price": reference_price,
+                              "initial_purchase_keys": history,
                               "setup_seed": derived_seed(seed, "customer", cid), "setup_kind": "synthetic_train_only"})
     return customers, skipped
 
@@ -113,18 +163,30 @@ def item_features(customer, item, item_by_key):
         "popularity_affinity": float(item.get("popularity_affinity", 0.5)),
         "category_affinity": float(item["category"] == customer.get("preferred_category")),
         "familiarity_affinity": float(item["category"] in {item_by_key[k]["category"] for k in history}),
+        "price_fit": price_fit(item["price"], customer.get("reference_price") or customer["budget"]),
     }
 
 
+def price_fit(price, reference):
+    """평소 가격대 적합도 exp(−|log(가격 / 기준 가격)|) ∈ (0, 1]. 기준 = 고객 중앙 구매 가격 (없으면 예산).
+    기존 price_affinity(쌀수록 1)는 H&M 실제 이후 구매에서 반대 방향이라 보정본은 이 값을 쓴다 (시뮬레이터_보정계획.md)."""
+    if not price or not reference or price <= 0 or reference <= 0:
+        return 0.5
+    return float(math.exp(-abs(math.log(price / reference))))
+
+
 def preference_score(customer, item, item_by_key, persona, taste=None):
-    """(선호 점수, 피처). taste(TasteSpace)가 있으면 규칙 점수에 잠재 취향 · 개인 고유 선호를 섞는다 (simulator/taste.py)."""
+    """(선호 점수, 피처, 클릭 확률에 넘길 spec). taste(TasteSpace)가 있으면 규칙 점수에 잠재 취향 ·
+    개인 고유 선호를 섞는다 (simulator/taste.py). 보정본(#103) 의 effective_preferences 를 통과해
+    고객별 preference_class 가중치 · 출처별 가중치를 쓴다 — 페르소나 기본 가중치 뿐 아니라."""
     f = item_features(customer, item, item_by_key)
-    rule = sum(w * f[name] for name, w in persona["preference_weights"].items())
+    weights, spec = effective_preferences(customer, persona)
+    rule = sum(w * f[name] for name, w in weights.items())
     if taste is None:
-        return rule, f
+        return rule, f, spec
     f.update(taste.features(customer, item["item_key"]))
     f["rule_score"] = rule
-    return taste.blend(rule, f, persona), f
+    return taste.blend(rule, f, persona), f, spec
 
 
 def click_probability(score, config, persona=None):
@@ -132,6 +194,8 @@ def click_probability(score, config, persona=None):
     override = (persona or {}).get("behavior_overrides", {})
     if "click_base_probability" in override:
         c["base_probability"] = override["click_base_probability"]
+    if "click_preference_strength" in override:
+        c["preference_strength"] = override["click_preference_strength"]
     if not math.isfinite(score) or not 0 <= score <= 1:
         raise ValueError("Preference score must be in [0, 1]")
     # Clamping in log space avoids overflow for a large (but finite) strength.
@@ -210,9 +274,9 @@ def simulate(customers, responses, data, config, run_id, taste=None):
             raise ValueError(f"Unknown or unusable products: {sorted(set(keys) - set(products))}")
         for rank, key in enumerate(keys, start=1):
             item = products[key]
-            score, f = preference_score(customer, item, products, personas[customer["persona"]], taste)
+            score, f, spec = preference_score(customer, item, products, personas[customer["persona"]], taste)
             overrides = personas[customer["persona"]].get("behavior_overrides", {})
-            probs = {"click": click_probability(score, config, personas[customer["persona"]]),
+            probs = {"click": click_probability(score, config, spec),
                      "add_to_cart": overrides.get("cart_probability", config["behavior"]["add_to_cart"]["probability"]),
                      "purchase": overrides.get("purchase_probability", config["behavior"]["purchase"]["probability"])}
             draws = {a: float(np.random.default_rng(derived_seed(config["pilot"]["seed"], "behavior", cid, "s0000", rank, a)).random()) for a in probs}

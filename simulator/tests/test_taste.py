@@ -91,9 +91,9 @@ def test_preference_score_without_taste_is_unchanged_rule_score():
     customer = {"customer_id": "sim-x-0000", "initial_purchase_keys": ["a:0"], "preferred_brands": ["x"],
                 "budget": 20.0, "preferred_category": "c"}
     spec = {"preference_weights": {"brand_affinity": 0.5, "price_affinity": 0.3, "popularity_affinity": 0.2}}
-    score, f = preference_score(customer, products["a:1"], products, spec)
+    score, f, _ = preference_score(customer, products["a:1"], products, spec)
     assert score == pytest.approx(0.2 * 0.2) and "taste_affinity" not in f
-    blended, g = preference_score(customer, products["a:1"], products, {**spec, "taste_share": 0.3}, _space())
+    blended, g, _ = preference_score(customer, products["a:1"], products, {**spec, "taste_share": 0.3}, _space())
     assert {"taste_affinity", "idiosyncratic_affinity", "rule_score"} <= set(g)
     assert g["rule_score"] == pytest.approx(score) and 0 <= blended <= 1
 

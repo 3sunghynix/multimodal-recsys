@@ -1,2 +1,3 @@
 -r ../recsys/requirements.txt
 PyYAML==6.0.2
+scikit-learn>=1.5    # simulator.calibrate · latent_class (로지스틱 회귀). #103 리뷰 5
