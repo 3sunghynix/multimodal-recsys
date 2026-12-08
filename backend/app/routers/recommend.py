@@ -25,8 +25,12 @@ from ..services.session import session_click_ids, session_interest
 router = APIRouter(prefix="/recommend", tags=["recommend"])
 
 # 모델 이름 → 명세 reason 라벨. Multi-Stage Ranking 이 들어오면 아이템별로 더 세밀하게 분기.
-_REASON = {"popularity": "popular", "brand_popularity": "brand_match", "ume": "personalized"}
+_REASON = {"popularity": "popular", "brand_popularity": "brand_match", "ume": "personalized",
+           "cold_start": "cold_start_popular_plus_trending"}
 _RECENT_CLICK_LIMIT = 5
+# 팀 요구사항 (김형우 백엔드): 사용자 이력이 이 미만이면 등록 모델 대신 cold_start (인기 + 트렌딩) 로 바꾼다.
+# 응답의 applied_rule 로 어떤 규칙이 적용됐는지 표시한다.
+_NEW_USER_HISTORY_THRESHOLD = 5
 
 
 @router.get("/{user_id}", response_model=RecommendOut)
@@ -46,7 +50,20 @@ def recommend(user_id: int, k: int | None = None,
         mv = db.scalars(select(ModelVersion).where(ModelVersion.status == "active")).first()
     if mv is None:
         raise HTTPException(409, "active 모델이 없습니다. /models 에서 등록 · 활성화하세요")
-    recommender = recommenders.get(mv.name, mv.params)
+
+    # 신규 사용자 규칙: 비 setup 비 노출 이벤트가 임계값 미만이면 cold_start 로 바꾼다.
+    # UME 가 이력이 적어도 돌아가긴 하지만 (random 벡터 평균 → 사실상 인기 순) 그 과정에서
+    # Two-Tower · 색인 로드 비용을 쓰고 해석도 애매. "명시 규칙" 으로 바꿔 두 가지 이득:
+    #   (1) 지연 안정 — Two-Tower 생략, 간단 쿼리로 끝 (2) 설명 가능 — applied_rule 로 투명.
+    from ..recommenders.cold_start import user_history_count
+    hist_count = user_history_count(db, user_id)
+    applied_rule = _REASON.get(mv.name, mv.name)
+    if hist_count < _NEW_USER_HISTORY_THRESHOLD and mv.name != "cold_start":
+        # 등록 모델을 cold_start 로 치환. model_version_id / experiment_id 등은 그대로 (A/B 추적 유지).
+        recommender = recommenders.get("cold_start", {})
+        applied_rule = _REASON["cold_start"]
+    else:
+        recommender = recommenders.get(mv.name, mv.params)
     recommender.session_id = session_id
     scored = recommender.recommend_scored(db, user_id, k)       # (id, score) 쌍 — 모델이 실제 점수를 돌려주거나 base 가 폴백
     # 재정렬 마지막 단계: MAB 탐색 슬롯(params["explore"] 있을 때) + 같은 소분류 3개 연속 금지 (services/explore.py)
@@ -138,4 +155,6 @@ def recommend(user_id: int, k: int | None = None,
         session_context=SessionContext(
             recent_clicks=recent_clicks, session_interest=interest,
         ),
+        applied_rule=applied_rule,
+        history_events=hist_count,
     )

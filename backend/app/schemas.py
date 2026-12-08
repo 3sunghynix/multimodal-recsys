@@ -149,7 +149,8 @@ class RecommendationOut(BaseModel):
     score: float                      # 모델이 돌려준 점수 (score_kind="model") 또는 순위 placeholder (score_kind="rank")
     score_kind: Literal["model", "rank"]  # 자동 채점·리뷰에서 "모델 점수"로 오해되지 않도록 출처 명시
     # 점수 단위. 같은 score_kind="model" 이라도 경로마다 단위가 달라 값끼리 비교하면 안 된다 (recommenders.base 참고)
-    score_basis: Literal["event_weight_sum", "ume_zscore", "rank_percentile", "rank_placeholder", "ranker_probability"]
+    score_basis: Literal["event_weight_sum", "ume_zscore", "rank_percentile", "rank_placeholder",
+                         "ranker_probability", "popular_plus_trending"]
     reason: str                       # 모델별 간단 라벨 (popular · brand_match · personalized)
     is_exploration: bool              # MAB 탐색 슬롯 여부 (model_versions.params["explore"] 설정 시 1 ~ 2개, services/explore.py)
     # ───── 이벤트연결규약 (PR #54) ─────
@@ -196,6 +197,12 @@ class RecommendOut(BaseModel):
 
     # ───── 하위호환 확장 필드 (시뮬레이터 bridge · 데모 프론트가 읽음) ─────
     items: list[int]                  # recommendations[].product_id 와 같은 순서의 int id 목록
+
+    # 신규 사용자 규칙 (팀 요구사항): 이력<5면 cold_start_popular_plus_trending 로 대체.
+    # 라우터가 이 값을 돌려줘서 프론트/시뮬레이터가 "어떤 규칙이 적용됐는지" 즉시 확인 가능.
+    # 값: "personalized" · "popular" · "brand_match" · "cold_start_popular_plus_trending" 등.
+    applied_rule: str | None = None
+    history_events: int | None = None  # 참고: 사용자 이력 이벤트 수 (신규 판정에 쓰인 값)
 
 
 class ModelVersionIn(BaseModel):
