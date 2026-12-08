@@ -659,7 +659,8 @@ def test_faiss_stage1_falls_back_when_index_missing(env, monkeypatch):
 
     app.dependency_overrides[app_db.get_db] = override
     try:
-        r = TestClient(app).get(f"/recommend/{ids['users'][0]}", params={"k": 3})
+        # users[2] = 이력 5건 — 신규 사용자 규칙(이력 < 5 → cold_start)에 걸리지 않고 UME 경로를 탄다
+        r = TestClient(app).get(f"/recommend/{ids['users'][2]}", params={"k": 3})
         assert r.status_code == 200 and r.json()["candidate_index"] == "exact"
     finally:
         app.dependency_overrides.clear()
