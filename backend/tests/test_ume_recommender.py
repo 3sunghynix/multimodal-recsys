@@ -699,3 +699,61 @@ def test_low_rating_excluded_from_popularity_fallback(env):
         s.commit()
         rec = recommenders.get("ume", params).recommend(s, new.id, 10)
     assert bad_a not in rec and bad_b not in rec
+
+
+def test_latest_rating_beats_earlier_low_rating(env):
+    """2차 리뷰 반영: (user, item) 별 **최신** rating 을 기준으로 저평점 판정.
+    먼저 2점 → 나중에 5점으로 바꾸면 더 이상 제외되지 않는다."""
+    Session, ids, params, _ = env
+    uid = ids["users"][0]
+    item = ids["amazon"][0]
+    with Session() as s:
+        s.add(Event(user_id=uid, item_id=item, type="rating", rating=2, created_at=T0 + timedelta(hours=1)))
+        s.commit()
+        after_low = recommenders.get("ume", params).recommend(s, uid, 30)
+        assert item not in after_low                                    # 사전 조건: 저평점 상태 → 제외
+        # 같은 상품을 5점으로 다시 평가 (최신 평점 = 5) → 포함돼야 함
+        s.add(Event(user_id=uid, item_id=item, type="rating", rating=5, created_at=T0 + timedelta(hours=2)))
+        s.commit()
+        after_high = recommenders.get("ume", params).recommend(s, uid, 30)
+    assert item in after_high                                           # 최신 5점 → 포함
+
+
+def test_latest_rating_from_high_to_low_still_excludes(env):
+    """반대 방향: 5 → 2 로 바꾸면 최신이 2 점이라 제외돼야 한다."""
+    Session, ids, params, _ = env
+    uid = ids["users"][0]
+    item = ids["amazon"][3]                                             # 이력 안에 있는 상품
+    with Session() as s:
+        s.add(Event(user_id=uid, item_id=item, type="rating", rating=5, created_at=T0 + timedelta(hours=1)))
+        s.commit()
+        after_high = recommenders.get("ume", params).recommend(s, uid, 30)
+        assert item in after_high                                       # 사전 조건: 5점 상태 → 포함
+        # 같은 상품을 1점으로 다시 평가 → 최신 1점 → 제외
+        s.add(Event(user_id=uid, item_id=item, type="rating", rating=1, created_at=T0 + timedelta(hours=2)))
+        s.commit()
+        after_low = recommenders.get("ume", params).recommend(s, uid, 30)
+    assert item not in after_low
+
+
+def test_low_rated_items_removed_from_session_clicks(env):
+    """세션 클릭 중 저평점 상품은 세션 벡터에 들어가지 않는다 (리뷰 반영 — 화면 안내와 일치)."""
+    Session, ids, params, _ = env
+    uid = ids["users"][0]
+    clicked_bad = ids["amazon"][0]                                     # 세션에서 클릭한 저평점 상품
+    with Session() as s:
+        session_id = "sess_rating_test"
+        # (1) 세션에서 상품 클릭 (2) 그 상품에 1점. session_weight > 0 에서 세션 벡터가 이 클릭을 통상 포함함.
+        s.add_all([
+            Event(user_id=uid, item_id=clicked_bad, type="click", session_id=session_id,
+                  created_at=T0 + timedelta(hours=1)),
+            Event(user_id=uid, item_id=clicked_bad, type="rating", rating=1,
+                  created_at=T0 + timedelta(hours=1, minutes=1)),
+        ])
+        s.commit()
+        rec_obj = recommenders.get("ume", {**params, "session_weight": 0.5})
+        rec_obj.session_id = session_id
+        rec = rec_obj.recommend(s, uid, 30)
+    # 저평점 상품은 추천에서도 빠지고, 세션 클릭 집계에서도 빠져 session_clicks_used 가 감소
+    assert clicked_bad not in rec
+    assert rec_obj.session_clicks_used == 0                            # 유일한 세션 클릭이 저평점이라 전부 제거

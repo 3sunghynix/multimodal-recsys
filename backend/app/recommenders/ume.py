@@ -254,14 +254,22 @@ class UME(Recommender):
         t_cand = t_rank = 0.0
 
         self.ranker_sources = []
-        sess_all = _rows_of(ix, np.asarray(session_click_ids(db, user_id, session_id=self.session_id) if w > 0 else [], np.int64))
-        self.session_clicks_used = len(sess_all)
-        # C6: 1~2점 준 상품은 명시적 '싫어함' 신호 → 고객 벡터 입력(이력)과 **추천 후보 모두에서** 제외
+        # C6: 1~2점 준 상품은 명시적 '싫어함' 신호 → 고객 벡터 입력(이력 + 세션) 과 **추천 후보 모두에서** 제외
         # (화면 안내 "1~2점은 다음 추천에서 뺍니다", PR #97 리뷰). 데이터셋 불문, 쿼리는 요청당 1회.
         # 인기 집계 · 재학습 · A/B 에는 영향 없음 — 평점은 개인화만 바꾼다.
-        low_rated_ids = set(db.scalars(select(Event.item_id).where(
-            Event.user_id == user_id, Event.type == "rating",
-            Event.rating <= 2, Event.item_id.is_not(None))).all())
+        # **최신 평점 기준** (2차 리뷰): 같은 상품을 2 → 5 로 다시 평가하면 포함된다. ROW_NUMBER 윈도우 함수로
+        # (user, item) 별 가장 최근 rating 만 보고 ≤ 2 인 상품 집합을 뽑는다 (Postgres · SQLite 공통 동작).
+        _rn = func.row_number().over(partition_by=Event.item_id,
+                                     order_by=[Event.created_at.desc(), Event.id.desc()]).label("rn")
+        _latest = select(Event.item_id.label("item_id"), Event.rating.label("rating"), _rn).where(
+            Event.user_id == user_id, Event.type == "rating", Event.item_id.is_not(None)).subquery()
+        low_rated_ids = set(db.scalars(select(_latest.c.item_id).where(
+            _latest.c.rn == 1, _latest.c.rating <= 2)).all())
+        # 세션 클릭에서도 저평점 상품 제외 (리뷰 반영 — 안내 "다음 추천에서 뺍니다" 와 일치시키기 위해)
+        sess_raw = session_click_ids(db, user_id, session_id=self.session_id) if w > 0 else []
+        sess_raw = [i for i in sess_raw if i not in low_rated_ids]
+        sess_all = _rows_of(ix, np.asarray(sess_raw, np.int64))
+        self.session_clicks_used = len(sess_all)
         scores, personal, groups, ids, cats, brands, variants = [], [], [], [], [], [], []
         for source, art in dirs.items():
             if tower_problem(art, dim):                             # 가중치가 없거나 불완전 → 이 데이터셋은 인기로 대체
