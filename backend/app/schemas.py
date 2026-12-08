@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-EventType = Literal["view", "click", "add_to_cart", "purchase", "search"]
+EventType = Literal["view", "click", "add_to_cart", "purchase", "search", "rating"]
 SearchType = Literal["text", "image", "hybrid"]
 
 
@@ -61,6 +61,7 @@ class SearchOut(BaseModel):
     untranslated: list[str]           # 사전에 없어 번역하지 못한 한국어 단어 (화면 안내용)
     weights: dict[str, float]         # text (MiniLM → 상품 텍스트) · text_image (Marqo 텍스트 → 상품 이미지) · image (업로드 이미지)
     merge: str
+    index: str = "exact"              # 실제로 쓴 검색 색인: exact (전체 점수) · faiss-hnsw · faiss-ivfpq
     items: list[SearchHit]            # 프론트가 쓰는 전체 상품 상세 (brand/image_path 등)
     # 보너스 1 — Query Understanding: 질의에서 자동 추출한 가격 · 색상 · 카테고리 (services/query_parser.py).
     # 추출이 있으면 해당 상품만 사전 필터링됨. 프론트는 'labels' 로 안내 ("가격 10만원 이하 · 색 검정 · 종류 니트").
@@ -90,6 +91,8 @@ class EventIn(BaseModel):
     # position 이 주어지면 그 자리 상품(item_ids[position-1])이 item_id 와 같아야 함 (422 if 아님).
     # 없고 item_id 만 있으면 서버가 item_ids 에서 찾아 자동 채움.
     position: int | None = Field(None, ge=1)
+    # 평점 (C6, type="rating" 전용 — 다른 타입은 None). 1~5 점. 1~2점 상품은 UME 고객 벡터에서 제외.
+    rating: int | None = Field(None, ge=1, le=5)
 
 
 class EventOut(EventIn):

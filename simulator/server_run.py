@@ -302,16 +302,25 @@ def main():
                     help="페르소나 행동: 적재에 쓴 카탈로그 폴더 (items.parquet · events.parquet). 없으면 고정 확률")
     ap.add_argument("--item-snapshot", type=Path, default=None,
                     help="페르소나 행동: 서버 상품 id 표 (scripts.export_simulator_items 결과)")
+    ap.add_argument("--taste-embeddings", type=Path, default=None,
+                    help="페르소나 행동: 잠재 취향 임베딩 폴더 (simulator.build_taste_embeddings 결과). 없으면 규칙 점수만")
     ap.add_argument("--workers", type=int, default=1, help="동시에 돌리는 고객 수 (대량 실행 4 ~ 8). 1이면 순차")
     ap.add_argument("--start", type=int, default=0, help="이 고객 번호부터 (중단된 실행 이어 돌리기, 같은 --run-id)")
+    ap.add_argument("--config", type=Path, default=None,
+                    help="페르소나 설정 (기본 simulator/personas.yaml, 보정본 simulator/personas_calibrated_final.yaml)")
     ap.add_argument("--progress-every", type=int, default=0, help="고객 N명마다 진행 · 남은 시간 출력")
     args = ap.parse_args()
     behavior = None
     if args.catalog or args.item_snapshot:
         if not (args.catalog and args.item_snapshot):
             raise SystemExit("--catalog 와 --item-snapshot 은 함께 줘야 합니다")
+        from .config import load_config
         from .persona_behavior import PersonaBehavior               # pandas 필요 — 고정 확률 모드는 표준 라이브러리만
-        behavior = PersonaBehavior(args.catalog, args.item_snapshot, args.customers, seed=args.seed)
+        config = load_config(args.config) if args.config else None
+        behavior = PersonaBehavior(args.catalog, args.item_snapshot, args.customers, seed=args.seed,
+                                   config=config, taste_dir=args.taste_embeddings)
+    elif args.taste_embeddings:
+        raise SystemExit("--taste-embeddings 는 페르소나 행동(--catalog · --item-snapshot)에서만 씁니다")
 
     summary = run(
         args.base_url, args.customers, args.sessions, args.k,

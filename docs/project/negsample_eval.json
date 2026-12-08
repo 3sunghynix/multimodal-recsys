@@ -1,0 +1,73 @@
+{
+ "epochs": 8,
+ "seed": 42,
+ "device": "cpu",
+ "hm/time_week": {
+  "train_events": 575267,
+  "eval_users": 5000,
+  "inbatch": {
+   "map@12": 0.02962,
+   "recall@12": 0.05756,
+   "train_s": 188.6,
+   "train_samples": 151828
+  },
+  "random_1to4": {
+   "map@12": 0.0196,
+   "recall@12": 0.05224,
+   "train_s": 78.5,
+   "train_samples": 151828
+  },
+  "random_minus_inbatch": {
+   "map@12": {
+    "diff": -0.01002,
+    "ci95": [
+     -0.01331,
+     -0.00683
+    ],
+    "rel": -0.338
+   },
+   "recall@12": {
+    "diff": -0.00532,
+    "ci95": [
+     -0.01087,
+     0.00011
+    ],
+    "rel": -0.092
+   }
+  }
+ },
+ "amazon/time_week": {
+  "train_events": 248338,
+  "eval_users": 5000,
+  "inbatch": {
+   "map@12": 0.00239,
+   "recall@12": 0.00762,
+   "train_s": 69.8,
+   "train_samples": 165489
+  },
+  "random_1to4": {
+   "map@12": 0.00704,
+   "recall@12": 0.01575,
+   "train_s": 171.2,
+   "train_samples": 165489
+  },
+  "random_minus_inbatch": {
+   "map@12": {
+    "diff": 0.00464,
+    "ci95": [
+     0.0028,
+     0.00671
+    ],
+    "rel": 1.941
+   },
+   "recall@12": {
+    "diff": 0.00813,
+    "ci95": [
+     0.0047,
+     0.01187
+    ],
+    "rel": 1.066
+   }
+  }
+ }
+}

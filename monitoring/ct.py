@@ -4,6 +4,9 @@
   1. GET /models 로 운영 중(active) 모델을 찾는다.
   2. 닫힌 집계 구간마다 GET /metrics/window(model_version_id=운영 모델) → observe(): CTR · HitRate 알림만 기록.
      모델이 바뀌면 identity가 달라지므로 스트림(streams)을 따로 둔다.
+     롤백 권고: 모델이 바뀐 뒤 새 모델의 구간 CTR이 consecutive_windows번 연속 직전 모델 최근 평균의
+     (1 − rollback_ctr_relative_drop) 미만이면 rollback_recommended 알림 (교체 · 되돌리기는 대시보드에서 사람이).
+     메모리: GET /health 의 memory_rss_mb ≥ memory_rss_mb_maximum 이면 memory_high 알림 (넘을 때 한 번).
   3. GET /metrics/log-delta?since_event_id=<마지막 학습 이벤트>&types=click,add_to_cart,purchase
      → 학습에 쓰는 새 비 setup 로그가 임계값 이상이면 재학습 요청 (노출 view는 세지 않음).
      기준점 = max(상태에 저장된 값, 운영 모델 params.trained_until_event_id) — trainer와 같은 카운터.
@@ -93,6 +96,50 @@ def _cooling_down(state, policy, now) -> bool:
     return bool(failed) and now - datetime.fromisoformat(failed[-1]['failed_at']) < cooldown
 
 
+def _record_ctr(state, model, w, policy):
+    """모델별 최근 구간 CTR (노출 minimum_views 이상인 구간만, 최근 24개). 모델이 바뀌면 새 항목."""
+    hist = state.setdefault('model_history', [])
+    if not hist or hist[-1]['model_id'] != model['id']:
+        hist.append({'model_id': model['id'], 'model': f"{model['name']}-{model['version']}", 'ctr': [], 'rollback_alerted': False})
+        del hist[:-5]
+    if w.get('views', 0) >= policy.get('minimum_views', 1):
+        hist[-1]['ctr'] = (hist[-1]['ctr'] + [w['clicks'] / w['views']])[-24:]
+
+
+def _rollback_check(state, model, policy, now):
+    drop, n = policy.get('rollback_ctr_relative_drop'), policy.get('consecutive_windows', 3)
+    hist = state.get('model_history', [])
+    if not drop or len(hist) < 2 or hist[-1]['model_id'] != model['id'] or hist[-1]['rollback_alerted']:
+        return
+    prev, cur = hist[-2], hist[-1]
+    if len(prev['ctr']) < n or len(cur['ctr']) < n:
+        return
+    base = sum(prev['ctr']) / len(prev['ctr'])
+    if all(v < base * (1 - drop) for v in cur['ctr'][-n:]):
+        state['alerts'].append({'kind': 'rollback_recommended', 'model_version_id': cur['model_id'], 'model': cur['model'],
+                                'rollback_to_model_version_id': prev['model_id'], 'rollback_to': prev['model'],
+                                'previous_ctr_mean': base, 'recent_ctr': cur['ctr'][-n:], 'relative_drop_threshold': drop,
+                                'at': _iso(now)})
+        cur['rollback_alerted'] = True
+
+
+def _memory_check(state, api, policy, now):
+    limit = policy.get('memory_rss_mb_maximum')
+    if not limit:
+        return
+    try:
+        rss = api('/health').get('memory_rss_mb')
+    except Exception as e:                                       # noqa: BLE001 — 운용 지표 실패가 루프를 멈추지 않게
+        state['memory_rss_mb'] = None
+        state['last_note'] = f'health check failed: {e}'
+        return
+    state['memory_rss_mb'] = rss
+    high = rss is not None and rss >= limit
+    if high and not state.get('memory_high'):
+        state['alerts'].append({'kind': 'memory_high', 'value': rss, 'threshold': limit, 'at': _iso(now)})
+    state['memory_high'] = high
+
+
 def tick(state: dict, api, policy: dict, now: datetime, run=run_command, dry_run: bool = False) -> dict:
     state = json.loads(json.dumps(state))
     state.setdefault('alerts', []); state.setdefault('jobs', []); streams = state.setdefault('streams', {})
@@ -112,10 +159,14 @@ def tick(state: dict, api, policy: dict, now: datetime, run=run_command, dry_run
         key = '|'.join(str(w[k]) for k in ('model_version', 'source', 'cohort', 'metric_definition_version'))
         before = len(streams.get(key, {}).get('alerts', []))
         streams[key] = observe(streams.get(key, {}), w, policy, request_jobs=False)
+        _record_ctr(state, model, w, policy)
         state['alerts'] += [{**a, 'stream': key} for a in streams[key]['alerts'][before:]]
         state['last_window_end'] = _iso(end)
         # 대시보드 모니터링 페이지가 읽는 키 (runner 상태 파일과 같은 모양)
         state.update(identity=streams[key]['identity'], latest=streams[key]['latest'], stream=key)
+
+    _rollback_check(state, model, policy, now)
+    _memory_check(state, api, policy, now)
 
     # 3. 새 로그 → 재학습 요청 (trainer와 같은 기준점)
     since = max(int(state.get('since_event_id', 0)), int(model.get('params', {}).get('trained_until_event_id', 0)))

@@ -5,7 +5,7 @@ import math
 import yaml
 
 
-FEATURES = {"brand_affinity", "price_affinity", "novelty_affinity", "repurchase_affinity", "category_affinity", "familiarity_affinity", "popularity_affinity"}
+FEATURES = {"brand_affinity", "price_affinity", "novelty_affinity", "repurchase_affinity", "category_affinity", "familiarity_affinity", "popularity_affinity", "price_fit"}
 
 
 def probability(value, name):
@@ -30,6 +30,10 @@ def load_config(path):
             raise ValueError("sampling_weight must be finite and nonnegative")
         overrides = p.get("behavior_overrides", {})
         for field, value in overrides.items():
+            if field == "click_preference_strength":                 # 보정본: 페르소나별 선호 강도 (calibrate_strength)
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+                    raise ValueError("click_preference_strength must be finite and nonnegative")
+                continue
             if field not in {"click_base_probability", "cart_probability", "purchase_probability"}:
                 raise ValueError("Unknown behavior override")
             probability(value, field)
@@ -49,11 +53,19 @@ def load_config(path):
         if name not in by_id or not by_id[name]["pilot_enabled"]:
             raise ValueError(f"Inactive or unknown persona: {name}")
         p = by_id[name]
+        for src_w in (p.get("preference_weights_by_source") or {}).values():   # 보정본: 출처별 가중치
+            if not set(src_w) <= FEATURES or not math.isclose(sum(src_w.values()), 1.0, abs_tol=1e-6):
+                raise ValueError(f"preference_weights_by_source must use known features and sum to 1: {name}")
         weights = p["preference_weights"]
         if not set(weights) <= FEATURES or not set(p["required_features"]) <= set(weights):
             raise ValueError(f"Unsupported or missing features for {name}; deferred personas cannot run yet")
         if not math.isclose(sum(probability(w, name) for w in weights.values()), 1.0, abs_tol=1e-9):
             raise ValueError(f"Preference weights must sum to 1: {name}")
+    for c in config.get("preference_classes") or []:                 # 보정본: 잠재 클래스 선호 (engine.assign_preference_classes)
+        if not set(c["weights"]) <= FEATURES or not math.isclose(sum(c["weights"].values()), 1.0, abs_tol=1e-6):
+            raise ValueError(f"preference class {c.get('id')}: weights must use known features and sum to 1")
+        if not (math.isfinite(c["share"]) and c["share"] >= 0 and math.isfinite(c["strength"]) and c["strength"] >= 0):
+            raise ValueError(f"preference class {c.get('id')}: share and strength must be finite and nonnegative")
     if sum(by_id[name]["sampling_weight"] for name in active) <= 0:
         raise ValueError("Active persona sampling weights must have a positive sum")
     if type(pilot.get("planned_customers")) is not int or pilot["planned_customers"] <= 0:
@@ -96,4 +108,16 @@ def load_config(path):
         raise ValueError("Budget sampling weights must sum to 1")
     if type(pilot["seed"]) is not int or pilot["seed"] < 0:
         raise ValueError("Seed must be a nonnegative integer")
+    taste = config.get("taste_model")
+    if taste is not None:
+        noise = probability(taste["noise_share"], "taste_model.noise_share")
+        probability(taste["default_taste_share"], "taste_model.default_taste_share")
+        if not math.isfinite(taste["idiosyncrasy"]) or taste["idiosyncrasy"] < 0:
+            raise ValueError("taste_model.idiosyncrasy must be finite and nonnegative")
+        if type(taste["reference_items"]) is not int or taste["reference_items"] < 2:
+            raise ValueError("taste_model.reference_items must be an integer >= 2")
+        for p in config["personas"]:
+            share = probability(p.get("taste_share", taste["default_taste_share"]), f"{p['id']}.taste_share")
+            if share + noise > 1 + 1e-9:
+                raise ValueError(f"{p['id']}: taste_share + noise_share must be <= 1")
     return config

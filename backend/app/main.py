@@ -40,13 +40,36 @@ async def lifespan(app: FastAPI):
             print(f"[WARN] 이미지 인코더 로드 실패 — /search/image 는 503 으로 응답합니다. ({app.state.image_encoder_error})")
     app.state.text_encoder = None
     app.state.text_encoder_error = None
+    app.state.text_encoder_backend = None
     if settings.load_text_encoder:
+        # 보너스 과제 3: text_encoder_onnx_path 가 있으면 ONNX Runtime 로 뜬다. 파일 없거나 로드 실패면
+        # PyTorch SentenceTransformer 로 폴백 — API 가 같아서 /search 코드 변경 없음. backend 는 /health 로 확인.
         try:
-            from .encoders.text import load_text_encoder
-            app.state.text_encoder = load_text_encoder(settings.text_encoder_model, settings.pca_text_path)
+            if settings.text_encoder_onnx_path and Path(settings.text_encoder_onnx_path).exists():
+                from .encoders.text_onnx import load_onnx_text_encoder
+                app.state.text_encoder = load_onnx_text_encoder(
+                    settings.text_encoder_onnx_path, settings.text_encoder_model,
+                    settings.pca_text_path, intra_threads=max(1, settings.torch_threads),
+                )
+                app.state.text_encoder_backend = "onnx"
+                print(f"[OK] 텍스트 인코더 ONNX Runtime 로 로드 ({settings.text_encoder_onnx_path})")
+            else:
+                from .encoders.text import load_text_encoder
+                app.state.text_encoder = load_text_encoder(settings.text_encoder_model, settings.pca_text_path)
+                app.state.text_encoder_backend = "pytorch"
         except Exception as error:                                   # noqa: BLE001
             app.state.text_encoder_error = f"{type(error).__name__}: {error}"
             print(f"[WARN] 텍스트 인코더 로드 실패 — POST /search 텍스트 질의는 503 으로 응답합니다. ({app.state.text_encoder_error})")
+            # ONNX 실패 시 PyTorch 폴백 시도
+            if settings.text_encoder_onnx_path:
+                try:
+                    from .encoders.text import load_text_encoder
+                    app.state.text_encoder = load_text_encoder(settings.text_encoder_model, settings.pca_text_path)
+                    app.state.text_encoder_backend = "pytorch"
+                    app.state.text_encoder_error = f"ONNX 로드 실패 → PyTorch 폴백. ({app.state.text_encoder_error})"
+                    print("[WARN] ONNX 로드 실패 → PyTorch SentenceTransformer 로 폴백합니다.")
+                except Exception as error2:                         # noqa: BLE001
+                    app.state.text_encoder_error = f"ONNX+PyTorch 양쪽 실패: {error} / {error2}"
     # 검색 · 추천 상품 색인을 백그라운드로 미리 만든다 (전체 카탈로그 10만 개면 약 17초 — 첫 사용자가 기다리지 않게)
     import threading
 
@@ -55,7 +78,10 @@ async def lifespan(app: FastAPI):
             from .db import SessionLocal
             from .services.catalog_index import get_index
             with SessionLocal() as db:
-                get_index(db)
+                ix = get_index(db)
+            if settings.search_index != "exact":            # FAISS 검색 색인도 미리 (services/ann.py)
+                from .services import ann
+                ann.get(ix, settings.search_index, wait=True)
         except Exception as e:                                   # DB가 비었거나 아직 준비 전이어도 서버는 뜬다
             print(f"[색인 미리 만들기 건너뜀] {e}")
     threading.Thread(target=_warm, daemon=True).start()
@@ -75,6 +101,22 @@ if Path(settings.frontend_root).exists():
     app.mount("/app", StaticFiles(directory=settings.frontend_root, html=True), name="frontend")
 
 
+def _rss_mb() -> float | None:
+    """api 프로세스 상주 메모리(MB). Linux /proc 우선, 없으면 최대 상주량(getrusage), 둘 다 없으면 None (운용 지표, CT 경보)."""
+    try:
+        with open("/proc/self/status", encoding="ascii") as f:
+            for line in f:
+                if line.startswith("VmRSS:"):
+                    return round(int(line.split()[1]) / 1024, 1)
+    except OSError:
+        pass
+    try:
+        import resource
+        return round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1)
+    except (ImportError, OSError):
+        return None
+
+
 @app.get("/health", tags=["health"])
 def health():
     # TestClient처럼 lifespan을 실행하지 않는 환경에선 app.state.image_encoder가 없을 수 있다.
@@ -82,7 +124,9 @@ def health():
     txt = getattr(app.state, "text_encoder", None)
     # D1: 로드 실패 사유 — 설정됐을 때만 돌려줘서 정상 응답은 그대로 유지한다.
     body = {"status": "ok", "image_encoder": settings.image_encoder_model if enc else None,
-            "text_encoder": settings.text_encoder_model if txt else None}
+            "text_encoder": settings.text_encoder_model if txt else None,
+            "text_encoder_backend": getattr(app.state, "text_encoder_backend", None),
+            "memory_rss_mb": _rss_mb()}                                   # 운용 지표 (monitoring.ct 메모리 경보)
     for name in ("image_encoder_error", "text_encoder_error"):
         err = getattr(app.state, name, None)
         if err:

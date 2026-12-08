@@ -31,13 +31,13 @@ from recsys.ranker_eval import (CHUNK, DECAY, GAMMA, NEG_PER_USER, SEED, Catalog
 MIN_LABEL_USERS = 50        # 라벨 구간(마지막 7일)에 구매한 고객이 이보다 적으면 랭커를 다시 학습하지 않는다
 
 
-def train(db, source: str, out: Path, tower_dir=None, ix=None, cat=None, ev=None) -> dict:
+def train(db, source: str, out: Path, tower_dir=None, ix=None, cat=None, ev=None, kind: str | None = None) -> dict:
     """전체 구매로 학습 → out/{source}에 저장. cat · ev를 넘기면 다시 읽지 않는다."""
     rng = np.random.default_rng(SEED)
     cat = cat or Catalog(db, ix if ix is not None else get_index(db), source, tower_dir)
     ev = service_purchases(db, cat.ids) if ev is None else ev
     X, y, recall, n_users = build_training(cat, ev, "time_week", rng)
-    model, keep, used, auc, _ = fit(X, y, rng)
+    model, keep, used, auc, _ = fit(X, y, rng, kind)
     meta = {"source": source, "trained_at": datetime.now(timezone.utc).isoformat(), "label_window": "last 7 days",
             "label_end": str(ev.ts.max()), "train_users": int(n_users), "train_rows": int(len(y)), "train_pos": int(y.sum()),
             "candidate_recall": round(recall, 4), "val_auc": round(auc, 4), "candidates": CANDIDATES, "gamma": GAMMA,
@@ -140,9 +140,11 @@ def main():
     ap.add_argument("--source", default="hm", help="랭커를 학습할 데이터셋 (Amazon은 오프라인에서 효과가 없어 기본 제외)")
     ap.add_argument("--out", type=Path, default=Path("/data/models/ranker"))
     ap.add_argument("--tower-dir", default=None, help="UME 타워 폴더 (기본: /data/models/ume/{source}_test_pca)")
+    ap.add_argument("--model", default=None, choices=["gbdt", "deepfm"],
+                    help="랭커 모델 (기본 gbdt = 운영 v1-g1-rk, deepfm = PyTorch DeepFM → 예: --out /data/models/ranker_dfm)")
     a = ap.parse_args()
     with SessionLocal() as db:
-        print(json.dumps(train(db, a.source, a.out, a.tower_dir), ensure_ascii=False, indent=2))
+        print(json.dumps(train(db, a.source, a.out, a.tower_dir, kind=a.model), ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

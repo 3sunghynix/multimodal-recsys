@@ -33,6 +33,12 @@ python -m monitoring.ct --state simulator/runs/monitor_ct/monitor_state.json --w
 
 상태 파일은 대시보드 모니터링 페이지(`simulator/runs/*/monitor_state.json`)가 그대로 읽는다. 후보 확인 · 교체는 같은 페이지의 '모델 버전 · 재학습 후보'에서 한다.
 
+### 운용 지표 · 롤백 권고
+
+- `rollback_recommended`: 모델 교체 뒤 새 모델의 구간 CTR이 `consecutive_windows`번 연속 직전 모델 최근 평균의 `1 − rollback_ctr_relative_drop`(기본 80%) 미만.
+- `memory_high`: `GET /health`의 `memory_rss_mb` ≥ `memory_rss_mb_maximum`(기본 4,096MB). 넘을 때 한 번 알리고, 내려갔다 다시 넘으면 다시 알린다.
+- 기준 설명: [docs/project/재학습.md](../docs/project/재학습.md) "운용 지표 · 롤백 기준".
+
 ## 파일 입력 runner (`monitoring.runner`)
 
 ```bash

@@ -606,3 +606,154 @@ def test_rerank_fills_by_ranker_order_when_ranker_on(env, monkeypatch):
         fill = seen["fill"]
         by_fill = [int(hm_ids[i]) for i in np.argsort(-fill, kind="stable")]           # 빈 자리 채우는 순서 = 랭커 순서
         assert by_fill[:10] == order and len(ix_ids)
+
+
+# ─── C6: 평점 1~2점 상품은 UME 고객 벡터 입력에서 제외 ─────────────────────
+
+def test_low_rating_items_excluded_from_user_history(env):
+    """type='rating' + rating ≤ 2 로 평가한 상품은 이력에서 · 후보에서 모두 빠진다. 순서는 rerank 영향으로
+    수동 재계산과 미묘하게 달라질 수 있어 (기존 test_recency_decay_... 테스트와 같은 flakiness) 멤버십만 검증."""
+    Session, ids, params, _ = env
+    uid = ids["users"][0]
+    bad = ids["amazon"][0]                                             # 이력 중 하나 (j=0)
+    with Session() as s:
+        base = recommenders.get("ume", params).recommend(s, uid, 30)
+        assert bad in base                                             # 사전 조건: 평점 전에는 후보 안에 있다
+        s.add(Event(user_id=uid, item_id=bad, type="rating", rating=2, created_at=T0 + timedelta(hours=1)))
+        s.commit()
+        after = recommenders.get("ume", params).recommend(s, uid, 30)
+    assert bad not in after and base != after                          # 후보에서 빠지고 추천도 달라짐
+
+
+def test_high_rating_or_no_rating_keeps_items_in_history(env):
+    """평점 3 이상이거나 평점 없음은 UME 이력 그대로 — 기존 동작 보존."""
+    Session, ids, params, _ = env
+    uid = ids["users"][0]
+    with Session() as s:
+        base = recommenders.get("ume", params).recommend(s, uid, 30)
+        # 이력 4개 전부 ≥3 점으로 평가 → UME 는 전부 포함 → 결과 동일
+        for j in (0, 3, 6, 4):
+            s.add(Event(user_id=uid, item_id=ids["amazon"][j], type="rating", rating=5, created_at=T0 + timedelta(hours=1)))
+        s.commit()
+        same = recommenders.get("ume", params).recommend(s, uid, 30)
+    assert same == base                                                # 5점 평가해도 결과 그대로
+
+
+def test_low_rating_from_other_user_does_not_affect_me(env):
+    """다른 고객의 저평점은 내 추천에 영향 없음 — 평점 필터는 (user, item) 쌍 기준."""
+    Session, ids, params, _ = env
+    me, other = ids["users"][0], ids["users"][2]
+    with Session() as s:
+        base = recommenders.get("ume", params).recommend(s, me, 30)
+        # 다른 고객이 내 이력 상품 j=0 에 1점을 줘도, 내 추천은 그대로여야 함
+        s.add(Event(user_id=other, item_id=ids["amazon"][0], type="rating", rating=1, created_at=T0 + timedelta(hours=1)))
+        s.commit()
+        same = recommenders.get("ume", params).recommend(s, me, 30)
+    assert same == base
+
+
+def test_low_rating_items_removed_from_recommendations(env):
+    """1~2점 준 상품은 추천 결과에 **안 나온다** (화면 안내 '1~2점은 다음 추천에서 뺍니다' 와 동작 일치, PR #97 리뷰).
+    user[0] 은 amazon 이력만 있어 amazon 후보만 나옴 → amazon 상품으로 검증."""
+    Session, ids, params, _ = env
+    uid = ids["users"][0]
+    bad1, bad2 = ids["amazon"][5], ids["amazon"][7]
+    with Session() as s:
+        s.add_all([
+            Event(user_id=uid, item_id=bad1, type="rating", rating=1, created_at=T0 + timedelta(hours=1)),
+            Event(user_id=uid, item_id=bad2, type="rating", rating=2, created_at=T0 + timedelta(hours=1)),
+        ])
+        s.commit()
+        rec = recommenders.get("ume", params).recommend(s, uid, 30)    # amazon 30개 전체 요청
+    assert bad1 not in rec and bad2 not in rec and len(rec) == 28       # 30개 중 2개 제외
+
+
+def test_high_rating_items_stay_in_candidates(env):
+    """3점 이상 평가는 후보에서 **안 뺀다** (평점 없음과 동치)."""
+    Session, ids, params, _ = env
+    uid = ids["users"][0]
+    ok = ids["amazon"][9]
+    with Session() as s:
+        base = recommenders.get("ume", params).recommend(s, uid, 30)
+        assert ok in base                                               # 사전 조건
+        s.add(Event(user_id=uid, item_id=ok, type="rating", rating=3, created_at=T0 + timedelta(hours=1)))
+        s.commit()
+        after = recommenders.get("ume", params).recommend(s, uid, 30)
+    assert ok in after                                                  # 3점은 제외 안 됨
+
+
+def test_low_rating_excluded_from_popularity_fallback(env):
+    """신규 고객 등 UME 가 아무 데이터셋도 못 돌릴 때(= 인기 대체 경로) 도 저평점 상품은 뺀다."""
+    from app.recommenders.popularity import _popular
+    Session, ids, params, _ = env
+    with Session() as s:
+        new = User(source="sim")
+        s.add(new); s.commit()
+        pop_all = _popular(s, 50)                                       # 평점 없이 인기 50개
+        assert len(pop_all) > 2                                         # 뺄 여유가 있어야 테스트 의미
+        bad_a, bad_b = pop_all[0], pop_all[1]                           # 인기 상위 2개를 저평점으로
+        s.add_all([
+            Event(user_id=new.id, item_id=bad_a, type="rating", rating=1, created_at=T0 + timedelta(hours=1)),
+            Event(user_id=new.id, item_id=bad_b, type="rating", rating=2, created_at=T0 + timedelta(hours=1)),
+        ])
+        s.commit()
+        rec = recommenders.get("ume", params).recommend(s, new.id, 10)
+    assert bad_a not in rec and bad_b not in rec
+
+
+def test_latest_rating_beats_earlier_low_rating(env):
+    """2차 리뷰 반영: (user, item) 별 **최신** rating 을 기준으로 저평점 판정.
+    먼저 2점 → 나중에 5점으로 바꾸면 더 이상 제외되지 않는다."""
+    Session, ids, params, _ = env
+    uid = ids["users"][0]
+    item = ids["amazon"][0]
+    with Session() as s:
+        s.add(Event(user_id=uid, item_id=item, type="rating", rating=2, created_at=T0 + timedelta(hours=1)))
+        s.commit()
+        after_low = recommenders.get("ume", params).recommend(s, uid, 30)
+        assert item not in after_low                                    # 사전 조건: 저평점 상태 → 제외
+        # 같은 상품을 5점으로 다시 평가 (최신 평점 = 5) → 포함돼야 함
+        s.add(Event(user_id=uid, item_id=item, type="rating", rating=5, created_at=T0 + timedelta(hours=2)))
+        s.commit()
+        after_high = recommenders.get("ume", params).recommend(s, uid, 30)
+    assert item in after_high                                           # 최신 5점 → 포함
+
+
+def test_latest_rating_from_high_to_low_still_excludes(env):
+    """반대 방향: 5 → 2 로 바꾸면 최신이 2 점이라 제외돼야 한다."""
+    Session, ids, params, _ = env
+    uid = ids["users"][0]
+    item = ids["amazon"][3]                                             # 이력 안에 있는 상품
+    with Session() as s:
+        s.add(Event(user_id=uid, item_id=item, type="rating", rating=5, created_at=T0 + timedelta(hours=1)))
+        s.commit()
+        after_high = recommenders.get("ume", params).recommend(s, uid, 30)
+        assert item in after_high                                       # 사전 조건: 5점 상태 → 포함
+        # 같은 상품을 1점으로 다시 평가 → 최신 1점 → 제외
+        s.add(Event(user_id=uid, item_id=item, type="rating", rating=1, created_at=T0 + timedelta(hours=2)))
+        s.commit()
+        after_low = recommenders.get("ume", params).recommend(s, uid, 30)
+    assert item not in after_low
+
+
+def test_low_rated_items_removed_from_session_clicks(env):
+    """세션 클릭 중 저평점 상품은 세션 벡터에 들어가지 않는다 (리뷰 반영 — 화면 안내와 일치)."""
+    Session, ids, params, _ = env
+    uid = ids["users"][0]
+    clicked_bad = ids["amazon"][0]                                     # 세션에서 클릭한 저평점 상품
+    with Session() as s:
+        session_id = "sess_rating_test"
+        # (1) 세션에서 상품 클릭 (2) 그 상품에 1점. session_weight > 0 에서 세션 벡터가 이 클릭을 통상 포함함.
+        s.add_all([
+            Event(user_id=uid, item_id=clicked_bad, type="click", session_id=session_id,
+                  created_at=T0 + timedelta(hours=1)),
+            Event(user_id=uid, item_id=clicked_bad, type="rating", rating=1,
+                  created_at=T0 + timedelta(hours=1, minutes=1)),
+        ])
+        s.commit()
+        rec_obj = recommenders.get("ume", {**params, "session_weight": 0.5})
+        rec_obj.session_id = session_id
+        rec = rec_obj.recommend(s, uid, 30)
+    # 저평점 상품은 추천에서도 빠지고, 세션 클릭 집계에서도 빠져 session_clicks_used 가 감소
+    assert clicked_bad not in rec
+    assert rec_obj.session_clicks_used == 0                            # 유일한 세션 클릭이 저평점이라 전부 제거

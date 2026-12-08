@@ -6,6 +6,8 @@
   "consecutive_windows": 3,
   "ctr_minimum": 0.02,
   "hitrate_minimum": 0.05,
+  "rollback_ctr_relative_drop": 0.2,
+  "memory_rss_mb_maximum": 4096,
   "training_log_threshold": 10000,
   "training_event_types": [
     "click",

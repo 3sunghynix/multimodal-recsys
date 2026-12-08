@@ -43,6 +43,7 @@ def client(tmp_path):
 def test_health(client):
     body = client.get("/health").json()
     assert body["status"] == "ok" and body["image_encoder"] is None   # 테스트에선 CLIP 비활성
+    assert "memory_rss_mb" in body and (body["memory_rss_mb"] is None or body["memory_rss_mb"] > 0)   # 운용 지표
 
 
 def test_search_text_and_image(client):
