@@ -158,6 +158,20 @@ features:
     limitation: familiarity proxy, not quality/durability
   category_affinity:
     definition: 1 if category equals fixed preferred category, otherwise 0
+taste_model:
+  # 잠재 취향 (simulator/taste.py). --taste-embeddings 를 줄 때만 쓰인다 — 없으면 기존 규칙 점수만 (조건 a).
+  status: synthetic_uncalibrated_proposal
+  purpose: break simulator/ranker feature circularity; let visual taste (not in ranker features) drive clicks
+  formula: (1 - taste_share - noise_share) * rule_score + taste_share * taste_affinity + noise_share * idiosyncratic_affinity
+  taste_affinity: Phi((cos(t_u, e_i) - mu_u) / sigma_u); t_u = L2(L2(mean history embedding) + idiosyncrasy * r_u)
+  idiosyncratic_affinity: uniform [0,1) fixed per (seed, customer, item) — preference no model can know
+  recommended_encoder: dinov2 (not used by the service; FashionSigLIP embeddings = favorable upper bound only)
+  default_taste_share: 0.3      # 페르소나에 taste_share 가 없을 때
+  noise_share: 0.15
+  idiosyncrasy: 0.5             # 이력 평균에서 고객별로 벗어나는 정도 (0 = 이력 평균 그대로)
+  reference_items: 2048         # 고객별 cos 분포(mu, sigma)를 재는 고정 참조 상품 수
+  sigma_floor: 0.001
+  calibration_plan: fit taste_share / noise_share so simulated utility ranks real H&M test purchases (simulator fidelity check)
 personas:
 - id: trendsetter
   name_ko: 트렌드세터
@@ -169,6 +183,7 @@ personas:
   - novelty_affinity
   - price_affinity
   - brand_affinity
+  taste_share: 0.4 # 잠재 취향 비중 (taste_model 사용 시만, 미보정 제안값)
   preference_weights:
     popularity_affinity: 0.5
     novelty_affinity: 0.3
@@ -194,6 +209,7 @@ personas:
   - repurchase_affinity
   - brand_affinity
   - price_affinity
+  taste_share: 0.2 # 잠재 취향 비중 (taste_model 사용 시만, 미보정 제안값)
   preference_weights:
     repurchase_affinity: 0.5
     price_affinity: 0.3
@@ -219,6 +235,7 @@ personas:
   - price_affinity
   - popularity_affinity
   - brand_affinity
+  taste_share: 0.15 # 잠재 취향 비중 (taste_model 사용 시만, 미보정 제안값)
   preference_weights:
     price_affinity: 0.7
     popularity_affinity: 0.2
@@ -240,6 +257,7 @@ personas:
   - brand_affinity
   - repurchase_affinity
   - price_affinity
+  taste_share: 0.15 # 잠재 취향 비중 (taste_model 사용 시만, 미보정 제안값)
   preference_weights:
     brand_affinity: 0.8
     repurchase_affinity: 0.1
@@ -261,6 +279,7 @@ personas:
   - novelty_affinity
   - popularity_affinity
   - price_affinity
+  taste_share: 0.3 # 잠재 취향 비중 (taste_model 사용 시만, 미보정 제안값)
   preference_weights:
     popularity_affinity: 0.4
     novelty_affinity: 0.4
@@ -285,6 +304,7 @@ personas:
   - brand_affinity
   - price_affinity
   - novelty_affinity
+  taste_share: 0.4 # 잠재 취향 비중 (taste_model 사용 시만, 미보정 제안값)
   preference_weights:
     novelty_affinity: 0.5
     price_affinity: 0.3
@@ -309,6 +329,7 @@ personas:
   - novelty_affinity
   - popularity_affinity
   - price_affinity
+  taste_share: 0.3 # 잠재 취향 비중 (taste_model 사용 시만, 미보정 제안값)
   preference_weights:
     popularity_affinity: 0.5
     novelty_affinity: 0.3

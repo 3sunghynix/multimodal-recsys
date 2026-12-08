@@ -52,6 +52,46 @@ docker compose run --rm --no-deps -v "$PWD/simulator:/app/simulator" -v "$PWD/re
     --customers 100 --sessions 3 --k 10 --run-id p100 --out /app/simulator/runs/server_p100
 ```
 
+### 잠재 취향 — 시뮬레이터 · 랭커 순환 끊기 (`simulator/taste.py`)
+
+기존 선호 점수(브랜드 · 가격 · 재구매 · 새로움 · 인기)는 서비스 랭커 피처와 거의 같다. 시뮬레이터가 정한 "정답"을 랭커가 피처로 들고 있으니, A/B에서 이겨도 모델이 좋다는 증거가 약하다. 또 상품의 생김새(이미지)를 전혀 보지 않아 멀티모달 추천의 가치를 측정할 수 없다. `--taste-embeddings`를 주면 점수가 이렇게 바뀐다.
+
+```
+점수 = (1 − taste_share − noise_share) × 규칙 점수
+     + taste_share × taste_affinity            # 이미지 임베딩 공간에서 고객 취향 벡터와 상품의 가까움 (고객별 백분위, 0 ~ 1)
+     + noise_share × idiosyncratic_affinity    # (seed, 고객, 상품)마다 고정된 난수 — 어떤 모델도 알 수 없는 개인 선호
+```
+
+- 취향 벡터 = L2(초기 이력 사진 임베딩 평균 + `idiosyncrasy` × 고객별 무작위 방향). 이력이 없으면 무작위 방향.
+- 사진 임베딩이 없는 상품은 0.5(중립)로 두고 `taste.missing_item_embedding`으로 센다.
+- 설정: `personas.yaml`의 `taste_model`(공통)과 페르소나별 `taste_share`. 기본값은 **미보정 제안값**이다.
+- `--taste-embeddings`가 없으면 이전과 완전히 같은 점수다 (테스트로 확인).
+
+**인코더가 핵심이다.** 서비스와 같은 FashionSigLIP 임베딩으로 취향을 만들면 순환이 다시 생긴다. 그래서 세 조건을 나란히 돌려 비교한다.
+
+| 조건 | `--taste-embeddings` | 의미 |
+|---|---|---|
+| (a) | 없음 | 기존 규칙 점수만 (피처 공유 → 순환) |
+| (b) | FashionSigLIP 변환본 | 서비스와 같은 인코더 → **서비스 모델에 유리한 상한** (`shares_service_encoder: true`) |
+| (c) | DINOv2 | 서비스가 쓰지 않는 인코더 → **공정한 조건** |
+
+(c)에서도 이기면 "이미지 활용 효과가 시뮬레이터 설계와 무관하다"고 말할 수 있다. (b)와 (c)의 차이는 인코더를 공유할 때 결과가 얼마나 부풀려지는지를 보여 준다. 결과 요약(`summary.json`의 `behavior.taste`, `catalog_ab_summary.json`의 `taste`)에 인코더와 `shares_service_encoder`가 남는다.
+
+```bash
+# (b) 서비스 임베딩 변환 (몇 초)
+python -m simulator.build_taste_embeddings --from-service-embeddings data/embeddings/v2 --out data/taste/fashionsiglip
+# (c) DINOv2 — torch · transformers · pillow 필요, 첫 실행 때 facebook/dinov2-small (약 90MB) 다운로드
+#     10만 장은 GPU(Colab) 권장. 사진 폴더 images/{source}/{item_id}.jpg 또는 images.zip
+python -m simulator.build_taste_embeddings --images /data/full_catalog/images --out data/taste/dinov2_small
+
+# 실행: server_run · catalog_pilot 둘 다 --taste-embeddings 를 받는다
+python -m simulator.server_run ... --catalog /data/full_catalog --item-snapshot /data/db_items.json \
+    --taste-embeddings /data/taste/dinov2_small --run-id a4-taste-c
+python -m simulator.catalog_pilot --customers 10000 --out runs/pilot_taste_c --taste-embeddings /data/taste/dinov2_small
+```
+
+`catalog_pilot`의 `decisions.jsonl`에는 노출마다 `rule_score` · `taste_affinity` · `idiosyncratic_affinity`가 함께 남아, 어느 요인이 클릭을 만들었는지 사후 분석할 수 있다. 다음 단계는 `taste_share` · `noise_share`를 손으로 정하지 않고, 실제 H&M 고객의 test 구매를 가장 잘 설명하는 값으로 맞추는 것이다 (시뮬레이터 검증).
+
 ### 대량 실행 (A4) — `--workers` · `--start` · `--progress-every`
 
 고객끼리는 독립이므로 여러 고객을 동시에 돌린다 (고객 안의 세션 순서는 지킨다 — 세션 반영). 결과는 순차 실행과 같다: 페르소나 행동은 (seed, 고객, 세션, 순위, 행동)으로, 고정 확률 모드는 고객마다 따로 잡은 난수(seed, 고객)로 정해진다 (`--workers 1`은 기존 순차 실행 그대로).

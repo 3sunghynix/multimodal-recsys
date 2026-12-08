@@ -166,6 +166,13 @@
     .modal-actions button:disabled { opacity: 0.5; cursor: default; }
     .modal-reason { font-size: 13px; color: var(--muted); margin-top: 8px; }
     .modal-reason b { color: var(--fg); font-weight: 700; }
+    /* 평점 (C6): 담기/구매 후 노출. 1~2점은 서버에서 UME 고객 벡터 입력에서 제외 (ume.py HISTORY_TYPES 쿼리). */
+    .modal-rating { margin-top: 12px; font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .modal-rating .stars { display: inline-flex; gap: 2px; }
+    .modal-rating .stars button { background: none; border: none; font-size: 22px; line-height: 1; padding: 0 2px; color: #d8d8d8; cursor: pointer; transition: color .1s; }
+    .modal-rating .stars button.on { color: #ffb400; }
+    .modal-rating .stars.done { pointer-events: none; }
+    .modal-rating .note { font-size: 12px; }
 
     /* ───── Empty + Debug ───── */
     .empty { padding: 48px 0; text-align: center; color: var(--muted); font-size: 14px; }
@@ -343,6 +350,12 @@
       <div class="modal-actions" id="modal-actions" hidden>
         <button id="modal-cart" type="button">장바구니 담기</button>
         <button id="modal-buy" class="primary" type="button">구매하기</button>
+      </div>
+      <!-- C6: 담기/구매 후 노출되는 평점 selector. 1~2점은 서버가 UME 고객 벡터 입력에서 제외. -->
+      <div class="modal-rating" id="modal-rating" hidden>
+        <span>이 상품은 어떠셨나요?</span>
+        <div class="stars" id="modal-rating-stars"></div>
+        <span class="note" id="modal-rating-note"></span>
       </div>
       <section class="modal-section" id="modal-kw-section" hidden>
         <h3>구매자 키워드</h3>
@@ -777,6 +790,7 @@
     // D3: 같은 모달 재사용이라 이전 눌림 상태 초기화 (renderRecoSection 에서 disabled=false 로 리셋됨)
     $('#modal-cart').textContent = '장바구니 담기';
     $('#modal-buy').textContent = '구매하기';
+    hideRatingSelector();                                       // C6: 평점 UI 도 새 상품마다 숨김
     try {
       const r = await fetch('/items/' + encodeURIComponent(itemId), { signal: controller.signal });
       if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -829,7 +843,11 @@
           ...(activeReco && activeReco.requestId && activeReco.position
               ? {request_id: activeReco.requestId, position: activeReco.position} : {})}))});
       if (!res.ok) throw new Error('HTTP ' + res.status);
-      if (!modal.hidden && modal.dataset.itemId === forItem) btn.textContent = actedLabel;
+      if (!modal.hidden && modal.dataset.itemId === forItem) {
+        btn.textContent = actedLabel;
+        // C6 리뷰 반영: 평점은 **구매 후** 에만 노출 (담기 후에는 표시 X — 사지 않은 상품 평가 방지)
+        if (type === 'purchase') showRatingSelector(id);
+      }
     } catch (error) {
       if (!modal.hidden && modal.dataset.itemId === forItem) {
         btn.disabled = false; btn.textContent = original;
@@ -839,6 +857,52 @@
   }
   $('#modal-cart').addEventListener('click', () => actionClicked('add_to_cart', '✓ 담음', '#modal-cart'));
   $('#modal-buy').addEventListener('click', () => actionClicked('purchase', '✓ 구매', '#modal-buy'));
+
+  // C6: 평점 selector — 구매 성공 시만 노출 (리뷰 반영). 1~2점은 서버가 UME 입력에서 제외 (ume.py HISTORY_TYPES 쿼리),
+  // 인기 · 재학습에는 영향 없음. 같은 상품을 다시 평가하면 **최신 평점** 이 쓰인다 (서버가 (user, item) 별 latest 선택).
+  const ratingBox = $('#modal-rating'), ratingStars = $('#modal-rating-stars'), ratingNote = $('#modal-rating-note');
+  ratingStars.replaceChildren(...Array.from({length: 5}, (_, i) => {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = '★';
+    b.dataset.value = String(i + 1); return b;
+  }));
+  function paintStars(upTo) {
+    [...ratingStars.children].forEach((btn, i) => btn.classList.toggle('on', i < upTo));
+  }
+  ratingStars.addEventListener('mouseover', (ev) => {
+    const b = ev.target.closest('button'); if (b) paintStars(Number(b.dataset.value));
+  });
+  ratingStars.addEventListener('mouseleave', () => paintStars(Number(ratingStars.dataset.chosen || 0)));
+
+  function showRatingSelector(itemId) {
+    ratingBox.hidden = false;
+    ratingStars.classList.remove('done');
+    ratingStars.dataset.chosen = '0';
+    ratingStars.dataset.itemId = String(itemId);
+    ratingNote.textContent = '(1~2점은 다음 추천에서 뺍니다)';
+    paintStars(0);
+  }
+  function hideRatingSelector() {
+    ratingBox.hidden = true;
+    ratingStars.classList.remove('done');
+    ratingStars.dataset.chosen = '0';
+    ratingStars.dataset.itemId = '';
+  }
+  ratingStars.addEventListener('click', async (ev) => {
+    const b = ev.target.closest('button'); if (!b) return;
+    const value = Number(b.dataset.value), itemId = Number(ratingStars.dataset.itemId || 0);
+    if (!itemId || ratingStars.classList.contains('done')) return;
+    ratingStars.classList.add('done');                           // 중복 전송 방지 (pointer-events: none 과 함께)
+    ratingStars.dataset.chosen = String(value); paintStars(value);
+    try {
+      const res = await fetch('/events', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(buildEvent({type: 'rating', item_id: itemId, rating: value}))});
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      ratingNote.textContent = value <= 2 ? `${value}점 — 다음 추천에서 뺍니다` : `${value}점 반영`;
+    } catch (error) {
+      ratingStars.classList.remove('done'); ratingStars.dataset.chosen = '0'; paintStars(0);
+      setStatus(`평점 전송 실패: ${error.message || error}`, 'error');
+    }
+  });
   modal.addEventListener('click', (event) => {
     if (event.target === modal) closeDetail();                  // overlay 클릭 (내부 모달 클릭은 무시)
   });
