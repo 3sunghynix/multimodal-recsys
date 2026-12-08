@@ -154,6 +154,9 @@ class RecommendRequest(Base):
     # 호출 시 ?session_id= 로 받은 클라이언트 세션 id (PR #56 · #57 리뷰 반영).
     # 세션 단위 분석 (세션당 추천 횟수 · 세션별 CTR 등) 에 쓴다.
     session_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    # 요청 처리 시간 (ms): 요청 시작 → 이 행을 넣기 직전 (모델 · 재정렬 · 세션 조회 포함, insert · commit 제외).
+    # A/B 가드레일 "응답 시간 p95"에 쓴다 (ab_analysis). 0008 이전 행은 NULL.
+    latency_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)
 
 

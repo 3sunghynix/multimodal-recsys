@@ -113,6 +113,7 @@ def recommend(user_id: int, k: int | None = None,
         k=k,
         item_ids=items,
         session_id=session_id,
+        latency_ms=round((time.perf_counter() - t_start) * 1000, 3),   # A/B 응답 시간 가드레일 (insert · commit 제외)
     ))
     db.commit()
 
