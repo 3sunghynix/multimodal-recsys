@@ -53,7 +53,12 @@ def load_variants(run_id: str) -> dict[int, str]:
     with SessionLocal() as db:
         rows = db.execute(select(RecommendRequest.session_id, RecommendRequest.variant)
                           .where(RecommendRequest.session_id.like(f"{run_id}:c%")).distinct()).all()
-    return {int(sid.split(":")[1][1:]): v for sid, v in rows}
+    out = {}
+    for sid, v in rows:
+        ci = int(sid.split(":")[1][1:])
+        if out.setdefault(ci, v) != v:                                # 고객 해시 배정이므로 한 고객은 한 그룹이어야 한다
+            raise ValueError(f"고객 {ci}에 그룹이 둘 이상: {out[ci]} · {v}")
+    return out
 
 
 def persona_ab(sess: dict, variants: dict[int, str], pb: PersonaBehavior) -> dict:
@@ -65,10 +70,10 @@ def persona_ab(sess: dict, variants: dict[int, str], pb: PersonaBehavior) -> dic
         byp = defaultdict(list)
         for ci, v in variants.items():
             if v in ("A", "B"):
-                byp[pb.persona(ci)].append({"customer_id": str(ci), "variant": v, "clicked_first_session": t in done[ci]})   # compare_customers의 결과 필드 이름
+                byp[pb.persona(ci)].append({"customer_id": str(ci), "variant": v, "did_in_run": t in done[ci]})
         out[f"user_{t}_rate"] = {}
         for p, rs in sorted(byp.items()):
-            c = compare_customers(rs, min_per_arm=50)
+            c = compare_customers(rs, min_per_arm=50, outcome="did_in_run")
             out[f"user_{t}_rate"][p] = {"A": round(c["A"]["rate"], 4), "B": round(c["B"]["rate"], 4),
                                         "diff": round(c["difference_B_minus_A"], 4), "ci95": [round(x, 4) for x in c["ci95"]],
                                         "p": None if c["p_value"] is None else float(f"{c['p_value']:.3g}"),
@@ -105,7 +110,8 @@ def report(run_id: str, pb: PersonaBehavior, reference: dict) -> dict:
 
     by_p = defaultdict(lambda: defaultdict(float))
     prices = defaultdict(list)
-    for sid, s in sess.items():
+    db_to_key = {int(v): k for k, v in pb.key_to_db.items()}          # 일치 판정은 엔진(item_features)과 같은 기준:
+    for sid, s in sess.items():                                       # 소분류 = category 전체 경로, 브랜드 = brand_norm
         ci = int(sid.split(":")[1][1:])
         c = pb.customers[ci]
         p = c["persona"]
@@ -114,12 +120,14 @@ def report(run_id: str, pb: PersonaBehavior, reference: dict) -> dict:
         d["view"] += len(s.get("view", []))
         for t in ("click", "add_to_cart", "purchase"):
             d[t] += len(s.get(t, []))
-        cats = {x.split(" > ")[-1] for x in [c.get("preferred_category", "")] if x}
-        brands = {b.lower() for b in c.get("preferred_brands", [])}
+        brands = set(c.get("preferred_brands", []))
         for i in s.get("click", []):
-            price, cat, brand = items.get(i, (None, "", ""))
-            d["click_cat_match"] += cat.split(" > ")[-1] in cats if cat else 0
-            d["click_brand_match"] += brand in brands if brand else 0
+            prod = pb.products.get(db_to_key.get(i))
+            if prod is None:
+                d["click_unmapped"] += 1
+                continue
+            d["click_cat_match"] += prod["category"] == c.get("preferred_category")
+            d["click_brand_match"] += prod["brand_norm"] in brands
         for i in s.get("purchase", []):
             price = items.get(i, (None,))[0]
             if price is not None:
@@ -132,7 +140,8 @@ def report(run_id: str, pb: PersonaBehavior, reference: dict) -> dict:
                        "purchases": int(d["purchase"]),
                        "mean_purchase_price": round(float(np.mean(prices[p])), 2) if prices[p] else None,
                        "click_preferred_category_share": round(d["click_cat_match"] / d["click"], 3) if d["click"] else None,
-                       "click_preferred_brand_share": round(d["click_brand_match"] / d["click"], 3) if d["click"] else None}
+                       "click_preferred_brand_share": round(d["click_brand_match"] / d["click"], 3) if d["click"] else None,
+                       "click_unmapped": int(d["click_unmapped"])}
     return {"run_id": run_id, "overall": overall, "reference_retailrocket": ref, "by_persona": personas,
             "by_persona_ab": persona_ab(sess, load_variants(run_id), pb)}
 

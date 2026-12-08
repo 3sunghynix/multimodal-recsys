@@ -12,10 +12,11 @@ def wilson(successes, n):
     return [center-radius, center+radius]
 
 
-def compare_customers(records, min_per_arm=100):
+def compare_customers(records, min_per_arm=100, outcome='clicked_first_session'):
     """Each customer has exactly one fixed A/B assignment and one binary outcome.
 
-    Caller must provide whether each customer clicked during their first session.
+    outcome: record field holding the boolean outcome (default: clicked during the first session;
+    e.g. 'carted_first_session', or a whole-run flag in validation_report).
     Replayed models for the same customers are rejected (paired, not this test).
     """
     if type(min_per_arm) is not int or min_per_arm < 1:
@@ -23,11 +24,11 @@ def compare_customers(records, min_per_arm=100):
     arms = {'A': [], 'B': []}
     seen = set()
     for r in records:
-        cid, arm, outcome = r['customer_id'], r['variant'], r['clicked_first_session']
-        if not isinstance(cid, str) or not cid or cid in seen or arm not in arms or type(outcome) is not bool:
-            raise ValueError('Unique customer, A/B variant and boolean clicked_first_session required')
+        cid, arm, value = r.get('customer_id'), r.get('variant'), r.get(outcome)
+        if not isinstance(cid, str) or not cid or cid in seen or arm not in arms or type(value) is not bool:
+            raise ValueError(f'Unique customer, A/B variant and boolean {outcome} required')
         seen.add(cid)
-        arms[arm].append(outcome)
+        arms[arm].append(value)
     if not all(arms.values()):
         raise ValueError('Both A and B require customers')
     n1,n2 = len(arms['A']),len(arms['B'])
@@ -42,7 +43,7 @@ def compare_customers(records, min_per_arm=100):
     sufficient = min(n1,n2) >= min_per_arm and min(expected) >= 5
     se=math.sqrt(pooled*(1-pooled)*(1/n1+1/n2))
     z=diff/se if se else None
-    return {'metric':'first_session_customer_click_rate','unit':'customer','kind':'synthetic_randomized_first_session',
+    return {'metric':'first_session_customer_click_rate' if outcome=='clicked_first_session' else f'customer_rate:{outcome}','unit':'customer','kind':'synthetic_randomized_first_session',
             'A':{'customers':n1,'clicked_customers':s1,'rate':p1,'ci95': [l1,u1]},
             'B':{'customers':n2,'clicked_customers':s2,'rate':p2,'ci95': [l2,u2]},
             'difference_B_minus_A':diff,'ci95':ci,'z':z if sufficient else None,

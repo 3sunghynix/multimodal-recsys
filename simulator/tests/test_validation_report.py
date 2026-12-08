@@ -32,3 +32,12 @@ def test_persona_ab_ignores_non_ab_variants():
     variants = {ci: ("A" if ci < 60 else "B" if ci < 120 else "C") for ci in range(150)}
     c = persona_ab(sess, variants, FakePB())["user_click_rate"]["p1"]
     assert c["n"] == [60, 60]
+
+
+def test_compare_customers_reads_named_outcome_field():
+    from simulator.ab import compare_customers
+    recs = [{"customer_id": f"c{i}", "variant": "A" if i < 100 else "B", "did_in_run": i % 4 == 0} for i in range(200)]
+    c = compare_customers(recs, outcome="did_in_run")
+    assert c["A"]["rate"] == 0.25 and c["metric"] == "customer_rate:did_in_run"
+    with pytest.raises(ValueError):
+        compare_customers(recs)                                                 # 기본 필드(clicked_first_session) 없음

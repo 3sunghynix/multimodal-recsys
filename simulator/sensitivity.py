@@ -6,7 +6,11 @@
 앞 세션 클릭이 추천을 바꾸므로 쓰지 않는다. 행동 난수는 (seed, 고객, 세션, 순위, 행동)으로만 정해져서
 가정값 사이에도 공통 난수가 유지된다 (차이는 가정값에서만).
 
-지표: 첫 세션 클릭 고객 비율 (파일럿 · ab.compare_customers와 같은 정의), B − A 차이 · 95% 구간 · p, 페르소나별 방향.
+지표: 첫 세션 클릭 · 장바구니 · 구매 고객 비율 (파일럿 · ab.compare_customers와 같은 정의), B − A 차이 · 95% 구간 · p,
+      페르소나별 방향. 변형은 클릭 단계(클릭 확률 · 선호 강도 · 인기 · 브랜드 가중치)와 장바구니 · 구매 확률(× 0.5 · × 0.25,
+      #103 보정값 범위) 두 갈래다.
+세션별: 서버 로그 그대로(재추첨 없음) 세션 0 ~ 4마다 클릭 · 장바구니 · 구매 고객 비율의 B − A (`sessions`).
+      첫 세션과 실행 전체의 방향이 다를 수 있어서다 (UME는 두 번째 세션부터 앞 세션 클릭을 반영한다).
 
 실행 (api 컨테이너, 서버 실행이 끝난 뒤):
   docker compose run --rm --no-deps -v "$PWD/simulator:/app/simulator" api python -m simulator.sensitivity \\
@@ -34,7 +38,12 @@ VARIANTS = [
     ("pop_w0", "인기 선호 가중치 0 (페르소나 선호 점수에서 인기 항목 제거 후 다시 정규화)", lambda c: _scale_weight(c, "popularity_affinity", 0.0)),
     ("pop_w2", "인기 선호 가중치 두 배 (다시 정규화)", lambda c: _scale_weight(c, "popularity_affinity", 2.0)),
     ("brand_w2", "브랜드 선호 가중치 두 배 (다시 정규화)", lambda c: _scale_weight(c, "brand_affinity", 2.0)),
+    ("cart_x0.5", "장바구니 확률 절반 (페르소나별 값도)", lambda c: _scale_step(c, "add_to_cart", "cart_probability", 0.5)),
+    ("cart_x0.25", "장바구니 확률 1/4 (#103 RetailRocket 보정값 범위)", lambda c: _scale_step(c, "add_to_cart", "cart_probability", 0.25)),
+    ("purchase_x0.5", "구매 확률 절반 (페르소나별 값도)", lambda c: _scale_step(c, "purchase", "purchase_probability", 0.5)),
+    ("purchase_x0.25", "구매 확률 1/4", lambda c: _scale_step(c, "purchase", "purchase_probability", 0.25)),
 ]
+OUTCOMES = {"click": "clicked_first_session", "add_to_cart": "carted_first_session", "purchase": "bought_first_session"}
 
 
 def _scale_click(c, f):
@@ -43,6 +52,14 @@ def _scale_click(c, f):
         o = p.get("behavior_overrides", {})
         if "click_base_probability" in o:
             o["click_base_probability"] *= f
+
+
+def _scale_step(c, step, override, f):
+    c["behavior"][step]["probability"] *= f
+    for p in c["personas"]:
+        o = p.get("behavior_overrides", {})
+        if override in o:
+            o[override] *= f
 
 
 def _scale_weight(c, name, f):
@@ -67,12 +84,49 @@ def first_session_lists(run_id: str, snapshot: dict) -> dict[int, tuple[str, lis
     with SessionLocal() as db:
         rows = db.execute(select(RecommendRequest.session_id, RecommendRequest.variant, RecommendRequest.item_ids)
                           .where(RecommendRequest.session_id.like(f"{run_id}:c%:s0"))).all()
-        clicked = {sid for (sid,) in db.execute(select(Event.session_id).where(
-            Event.session_id.like(f"{run_id}:c%:s0"), Event.type == "click").distinct()).all()}
+        done = defaultdict(set)
+        for sid, t in db.execute(select(Event.session_id, Event.type).where(
+                Event.session_id.like(f"{run_id}:c%:s0"), Event.type.in_(list(OUTCOMES))).distinct()).all():
+            done[sid].add(t)
     for sid, variant, item_ids in rows:
         ci = int(sid.split(":")[-2][1:])
-        out[ci] = (variant, [(pos + 1, *ext[int(i)]) for pos, i in enumerate(item_ids or []) if int(i) in ext], sid in clicked)
+        out[ci] = (variant, [(pos + 1, *ext[int(i)]) for pos, i in enumerate(item_ids or []) if int(i) in ext], done[sid])
     return out
+
+
+def session_breakdown(run_id: str) -> list[dict]:
+    """서버 로그 그대로 세션별 B − A: 그 세션에서 클릭 · 장바구니 · 구매를 한 고객 비율 (재추첨 없음)."""
+    from sqlalchemy import select
+
+    from app.db import SessionLocal
+    from app.models import Event, RecommendRequest
+    with SessionLocal() as db:
+        variant = {sid: v for sid, v in db.execute(select(RecommendRequest.session_id, RecommendRequest.variant)
+                                                   .where(RecommendRequest.session_id.like(f"{run_id}:c%")).distinct())}
+        done = defaultdict(set)
+        for sid, t in db.execute(select(Event.session_id, Event.type).where(
+                Event.session_id.like(f"{run_id}:c%"), Event.type.in_(list(OUTCOMES))).distinct()).all():
+            done[sid].add(t)
+    by_session = defaultdict(list)
+    for sid, v in variant.items():
+        if v in ("A", "B"):
+            by_session[int(sid.split(":")[-1][1:])].append((sid, v))
+    out = []
+    for si in sorted(by_session):
+        row = {"session": si, "n": [sum(v == "A" for _, v in by_session[si]), sum(v == "B" for _, v in by_session[si])]}
+        for t, field in OUTCOMES.items():
+            recs = [{"customer_id": sid, "variant": v, field: t in done[sid]} for sid, v in by_session[si]]
+            c = compare_customers(recs, outcome=field)
+            row[t] = {"A": round(c["A"]["rate"], 4), "B": round(c["B"]["rate"], 4), "diff": round(c["difference_B_minus_A"], 4),
+                      "ci95": [round(x, 4) for x in c["ci95"]], "p": c["p_value"]}
+        out.append(row)
+    return out
+
+
+def _cmp(records, field, min_per_arm=100):
+    c = compare_customers(records, min_per_arm=min_per_arm, outcome=field)
+    return {"A": round(c["A"]["rate"], 4), "B": round(c["B"]["rate"], 4), "diff": round(c["difference_B_minus_A"], 4),
+            "ci95": [round(x, 4) for x in c["ci95"]], "p": c["p_value"], "n": [c["A"]["customers"], c["B"]["customers"]]}
 
 
 def evaluate(pb: PersonaBehavior, lists: dict, base_config: dict, name: str, change) -> dict:
@@ -81,25 +135,23 @@ def evaluate(pb: PersonaBehavior, lists: dict, base_config: dict, name: str, cha
     pb.config, pb.personas = cfg, {p["id"]: p for p in cfg["personas"]}
     records, by_persona = [], defaultdict(list)
     agree = 0
-    for ci, (variant, recs, server_clicked) in sorted(lists.items()):
+    for ci, (variant, recs, server_done) in sorted(lists.items()):
         if variant not in ("A", "B"):
             continue
         acts = pb.actions(ci, 0, recs)
-        r = {"customer_id": pb.customers[ci]["customer_id"], "variant": variant,
-             "clicked_first_session": any("click" in a for a in acts.values())}
+        r = {"customer_id": pb.customers[ci]["customer_id"], "variant": variant}
+        for t, field in OUTCOMES.items():
+            r[field] = any(t in a for a in acts.values())
         records.append(r)
         by_persona[pb.persona(ci)].append(r)
-        agree += r["clicked_first_session"] == server_clicked
-    overall = compare_customers(records)
-    personas = {}
-    for p, rs in sorted(by_persona.items()):
-        cmp = compare_customers(rs, min_per_arm=50)
-        personas[p] = {"A": round(cmp["A"]["rate"], 4), "B": round(cmp["B"]["rate"], 4),
-                       "diff": round(cmp["difference_B_minus_A"], 4), "p": cmp["p_value"]}
-    return {"variant": name, "A": round(overall["A"]["rate"], 4), "B": round(overall["B"]["rate"], 4),
-            "diff": round(overall["difference_B_minus_A"], 4), "ci95": [round(x, 4) for x in overall["ci95"]],
-            "p": overall["p_value"], "n": [overall["A"]["customers"], overall["B"]["customers"]], "by_persona": personas,
-            "same_as_server_log": round(agree / max(len(records), 1), 4)}   # base는 1.0이어야 한다 (서버 실행 행동 재현 확인)
+        agree += {t for t, f in OUTCOMES.items() if r[f]} == server_done
+    res = {"variant": name, **_cmp(records, OUTCOMES["click"])}                     # 최상위 = 첫 세션 클릭 (이전 형식 유지)
+    res["add_to_cart"] = _cmp(records, OUTCOMES["add_to_cart"])
+    res["purchase"] = _cmp(records, OUTCOMES["purchase"])
+    res["by_persona"] = {p: {t: {k: v for k, v in _cmp(rs, f, 50).items() if k in ("A", "B", "diff", "p")}
+                             for t, f in OUTCOMES.items()} for p, rs in sorted(by_persona.items())}
+    res["same_as_server_log"] = round(agree / max(len(records), 1), 4)     # base는 1.0 (클릭 · 장바구니 · 구매 모두 서버 로그 재현)
+    return res
 
 
 def main():
@@ -115,12 +167,16 @@ def main():
     lists = first_session_lists(a.run_id, json.loads(a.item_snapshot.read_text(encoding="utf-8")))
     base = copy.deepcopy(pb.config)
     res = {"run_id": a.run_id, "customers_with_first_session": len(lists),
-           "variants": [{"desc": d, **evaluate(pb, lists, base, n, f)} for n, d, f in VARIANTS]}
+           "variants": [{"desc": d, **evaluate(pb, lists, base, n, f)} for n, d, f in VARIANTS],
+           "sessions": session_breakdown(a.run_id)}
     a.out.write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
     for v in res["variants"]:
         p = "n/a" if v["p"] is None else f"{v['p']:.3g}"
-        print(f"{v['variant']:11s} A {v['A']:.4f} B {v['B']:.4f} diff {v['diff']:+.4f} {v['ci95']} p={p} same={v['same_as_server_log']}  "
-              + " ".join(f"{p[:6]}{x['diff']:+.3f}" for p, x in v["by_persona"].items()))
+        print(f"{v['variant']:14s} click {v['diff']:+.4f} p={p} cart {v['add_to_cart']['diff']:+.4f} "
+              f"buy {v['purchase']['diff']:+.4f} same={v['same_as_server_log']}  "
+              + " ".join(f"{q[:6]}{x['click']['diff']:+.3f}/{x['purchase']['diff']:+.3f}" for q, x in v["by_persona"].items()))
+    for r in res["sessions"]:
+        print(f"session {r['session']} n={r['n']} " + " ".join(f"{t} {r[t]['diff']:+.4f}" for t in OUTCOMES))
 
 
 if __name__ == "__main__":
