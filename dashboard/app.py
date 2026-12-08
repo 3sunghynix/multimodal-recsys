@@ -11,7 +11,7 @@ import streamlit as st
 
 from dashboard.data import (KNOWN_METRICS, SNAPSHOTS, activate_model, candidate_comparison, confidence_interval, delta,
                             get_api, get_experiment_stats, get_metrics_timeseries, offline_report,
-                            parquet_inventory, simulator_summary)
+                            parquet_inventory, search_eval_summary, simulator_summary)
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -23,6 +23,8 @@ API = os.getenv("API_BASE_URL", "http://127.0.0.1:8000")
 HOST_API_URL = os.getenv("HOST_API_URL", "http://localhost:8000")
 RESULTS = Path(os.getenv("OFFLINE_RESULTS_DIR", str(ROOT / "results/ume")))
 RUNS = Path(os.getenv("SIM_RUNS_DIR", str(ROOT / "simulator/runs")))
+# 검색 평가 결과 (backend/scripts/search_baseline_eval.py --out /data/search_eval.json). compose는 ./data 를 /data 로 붙인다.
+SEARCH_EVAL = Path(os.getenv("SEARCH_EVAL_PATH", "/data/search_eval.json" if Path("/data").is_dir() else str(ROOT / "data/search_eval.json")))
 DATA = Path(os.getenv("DEV_DATA_DIR", str(ROOT / "data/dev_subset")))
 PAGES = ["A/B 테스트", "시뮬레이터", "모니터링 페이지"]
 LABELS = {"map@12": "MAP@12", "ndcg@12": "NDCG@12", "recall@12": "Recall@12", "recall@300": "Recall@300",
@@ -434,21 +436,67 @@ def ab_page():
                 except (ValueError, KeyError, TypeError, OSError) as error:st.error(str(error))
             else: st.info("아직 A/B 시뮬레이션 결과가 없습니다. python -m simulator.scale 실행 후 연결하세요.")
     with search_tab:
-        upload=st.file_uploader("검색 품질 평가 JSON",type=['json'],key='search_quality')
-        st.caption("형식: source, split, evaluation_id, metrics 객체. 값은 0~1. 평가 코드는 별도이며 이 화면은 저장값을 표시합니다.")
-        if upload:
-            try:
-                from dashboard.data import load_json, number
-                obj=load_json(upload.getvalue())
-                if not all(obj.get(k) for k in ('source','split','evaluation_id')):raise ValueError('평가 조건·출처 필요')
-                metrics=obj['metrics']
-                allowed={'hitrate@50','ndcg@50','mrr@10'}
-                if not isinstance(metrics,dict) or not metrics or not set(metrics)<=allowed:raise ValueError('지원 지표: HitRate@50, NDCG@50, MRR@10')
-                st.caption(f"{obj['source']} / {obj['split']} / {obj['evaluation_id']}")
-                values={k:number(v,k,1) for k,v in metrics.items()}
-                st.bar_chart(pd.DataFrame({'지표':list(values),'값':list(values.values())}).set_index('지표'))
-            except (ValueError,KeyError,TypeError) as error:st.error(str(error))
-        else:st.info("검색 평가 파일 미연결 · 수치를 임의로 채우지 않습니다.")
+        search_section()
+
+
+def search_section():
+    """검색 품질: 서비스 검색 vs BM25 기준선 (명세 4-2 MRR ≥ 0.55 · NDCG@10 ≥ 0.50, 4-8 베이스라인)."""
+    raw, label = None, None
+    upload = st.file_uploader("다른 검색 평가 JSON (선택)", type=["json"], key="search_quality")
+    if upload:
+        raw, label = upload.getvalue(), upload.name
+    elif SEARCH_EVAL.is_file():
+        raw, label = read_small(SEARCH_EVAL), str(SEARCH_EVAL)
+    if raw is None:
+        st.info("검색 평가 파일 미연결 · 수치를 임의로 채우지 않습니다. 실행: "
+                "`docker compose exec api python -m scripts.search_baseline_eval --latency --out /data/search_eval.json`")
+        return
+    try:
+        ev = search_eval_summary(raw)
+    except (ValueError, KeyError, TypeError) as error:
+        st.error(f"검색 평가 파일 확인 필요: {error}")
+        return
+    st.caption(f"{label} · {ev['split']} · 질의 {ev['n_queries']}개 · 상위 {ev.get('k', 10)}개 · {ev['evaluation_id']}")
+    systems, targets = ev["systems"], ev["targets"]
+    main_name = "service" if "service" in systems else "bm25"
+    cols = st.columns(3)
+    for col, m in zip(cols, ("mrr@10", "ndcg@10", "p@10")):
+        v = systems[main_name][m]
+        base = systems["bm25"][m] if main_name == "service" else None
+        target = targets.get(m)
+        with col:
+            st.metric(m.upper() + (" · 서비스" if main_name == "service" else " · BM25"), f"{v:.3f}",
+                      delta=None if base is None else f"{v - base:+.3f} vs BM25", delta_color="off", border=True,
+                      help=None if target is None else f"명세 목표 ≥ {target:.2f} · {'충족' if v >= target else '미달'}")
+    if targets and main_name == "service":
+        st.write(" · ".join(f"{m.upper()} ≥ {t:.2f}: **{'충족' if systems['service'][m] >= t else '미달'}**"
+                            for m, t in targets.items()))
+    chart = alt.Chart(pd.DataFrame(ev["rows"])).mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4).encode(
+        x=alt.X("지표:N", title=None), xOffset="시스템:N", y=alt.Y("값:Q", scale=alt.Scale(domain=[0, 1])),
+        color=alt.Color("시스템:N", scale=alt.Scale(scheme="tableau10")), tooltip=["시스템", "지표", alt.Tooltip("값:Q", format=".4f")])
+    rules = alt.Chart(pd.DataFrame([{"지표": m.upper(), "목표": t} for m, t in targets.items()])).mark_tick(
+        color="#d62728", thickness=2, size=40).encode(x="지표:N", y="목표:Q", tooltip=["지표", "목표"]) if targets else None
+    st.altair_chart((chart + rules if rules is not None else chart).properties(height=280), use_container_width=True)
+    if targets:
+        st.caption("빨간 눈금 = 명세 목표값")
+    if ev["diffs"]:
+        st.dataframe(pd.DataFrame([{"지표": m.upper(), "서비스 − BM25": d["diff"],
+                                    "95% 구간": f"[{d['ci95'][0]:+.4f}, {d['ci95'][1]:+.4f}]",
+                                    "유의": "예" if d["ci95"][0] > 0 or d["ci95"][1] < 0 else "아니오"}
+                                   for m, d in ev["diffs"].items()]), hide_index=True, width="stretch")
+        st.caption("질의 단위 짝지은 부트스트랩 (10,000회, seed 42).")
+    if ev["latency"]:
+        L = ev["latency"]
+        a, b = st.columns(2)
+        a.metric("검색 지연 p95 · 서버", f"{L['server_p95_ms']:.0f}ms", delta=f"목표 {L['target_p95_ms']:.0f}ms",
+                 delta_color="off", border=True)
+        b.metric("검색 지연 p95 · 왕복", f"{L['client_p95_ms']:.0f}ms", border=True)
+        st.caption(f"측정: warm-up {L.get('warmup', '?')}회 → {L.get('calls', '?')}회 단건 · 색인 {L.get('index_used', {})}")
+    st.warning("정답 판정: " + ev["relevance"])
+    with st.expander("질의별 결과"):
+        st.dataframe(pd.DataFrame([{"질의": r["query"], "번역": r.get("query_en"),
+                                    **{f"{n} {m}": r[n][m] for n in ("service", "bm25") if n in r for m in ("mrr@10", "ndcg@10")}}
+                                   for r in ev.get("per_query", [])]), hide_index=True, width="stretch")
 
 
 @st.cache_data(ttl=60, show_spinner=False)

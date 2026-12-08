@@ -102,6 +102,7 @@ def app(monkeypatch, tmp_path):
     monkeypatch.setenv("OFFLINE_RESULTS_DIR", str(tmp_path / "empty_results"))
     monkeypatch.setenv("SIM_RUNS_DIR", str(tmp_path / "runs"))
     monkeypatch.setenv("DEV_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("SEARCH_EVAL_PATH", str(tmp_path / "search_eval.json"))
     return AppTest.from_file(str(ROOT / "app.py"), default_timeout=15).run()
 
 
@@ -527,3 +528,50 @@ def test_monitoring_page_without_api_shows_no_versions(monkeypatch, tmp_path):
         assert not at.exception
         assert any("서버 API 미연결" in i.value for i in at.info)
         assert not at.metric
+
+
+def _search_eval(service=True):
+    obj = {"kind": "search_eval_v1", "source": "hm+amazon", "split": "keyword_rules_40q", "evaluation_id": "t",
+           "relevance": "keyword rules", "k": 10, "seed": 42, "n_queries": 40, "targets": {"mrr@10": 0.55, "ndcg@10": 0.5},
+           "systems": {"bm25": {"mrr@10": 0.8, "ndcg@10": 0.7, "p@10": 0.6}},
+           "per_query": [{"query": "검은색 원피스", "query_en": "black dress", "bm25": {"mrr@10": 1.0, "ndcg@10": 1.0}}]}
+    if service:
+        obj["systems"]["service"] = {"mrr@10": 0.9, "ndcg@10": 0.75, "p@10": 0.7}
+        obj["diff_service_minus_bm25"] = {"mrr@10": {"diff": 0.1, "ci95": [0.02, 0.18]},
+                                          "ndcg@10": {"diff": 0.05, "ci95": [-0.01, 0.11]},
+                                          "p@10": {"diff": 0.1, "ci95": [0.0, 0.2]}}
+        obj["latency"] = {"server_p95_ms": 120.0, "client_p95_ms": 150.0, "target_p95_ms": 200, "warmup": 10,
+                          "calls": 100, "index_used": {"faiss-hnsw": 100}}
+        obj["per_query"][0]["service"] = {"mrr@10": 1.0, "ndcg@10": 0.9}
+    return obj
+
+
+def test_search_eval_summary_validates():
+    from dashboard.data import search_eval_summary
+    ev = search_eval_summary(encode(_search_eval()))
+    assert ev["diffs"]["mrr@10"]["ci95"] == (0.02, 0.18) and len(ev["rows"]) == 6
+    assert len(search_eval_summary(_search_eval(service=False))["rows"]) == 3
+    for mutate in (lambda o: o.update(kind="other"),
+                   lambda o: o["systems"]["bm25"].update({"mrr@10": 1.5}),
+                   lambda o: o["systems"].update(extra={"mrr@10": 0.1, "ndcg@10": 0.1, "p@10": 0.1}),
+                   lambda o: o["diff_service_minus_bm25"]["mrr@10"].update(diff=0.5),
+                   lambda o: o.pop("relevance")):
+        bad = _search_eval()
+        mutate(bad)
+        with pytest.raises(ValueError):
+            search_eval_summary(bad)
+
+
+def test_search_tab_reads_default_file(monkeypatch, tmp_path):
+    (tmp_path / "search_eval.json").write_bytes(encode(_search_eval()))
+    at = app(monkeypatch, tmp_path)
+    assert not at.exception
+    values = [m.value for m in at.metric]
+    assert "0.900" in values and "120ms" in values
+    assert any("충족" in md.value for md in at.markdown)
+
+
+def test_search_tab_without_file_has_no_numbers(monkeypatch, tmp_path):
+    at = app(monkeypatch, tmp_path)
+    assert not at.exception
+    assert any("검색 평가 파일 미연결" in i.value for i in at.info)

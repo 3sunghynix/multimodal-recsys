@@ -29,8 +29,8 @@ from pathlib import Path
 
 try:
     import httpx
-except ImportError:
-    sys.exit("httpx 가 필요합니다. pip install httpx")
+except ImportError:                     # QUERIES · 지표 함수만 쓰는 곳(scripts/search_baseline_eval.py)은 httpx 없이 import
+    httpx = None
 
 # (한국어 질의, 키워드 규칙: 각 그룹마다 하나 이상 매칭 + 모든 그룹 만족 = 정답)
 # recsys/search_eval.py 와 같은 세트 (정답 판정 룰 재사용).
@@ -142,6 +142,8 @@ def main():
     ap.add_argument("--k", type=int, default=20, help="search k (response 는 상위 k)")
     ap.add_argument("--out", type=Path, default=None, help="결과 JSON 저장")
     a = ap.parse_args()
+    if httpx is None:
+        sys.exit("httpx 가 필요합니다. pip install httpx")
 
     with httpx.Client() as client:
         results = {"filter_on": [], "filter_off": []}
