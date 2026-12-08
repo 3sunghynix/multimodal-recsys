@@ -14,7 +14,7 @@
 | 추천 (서비스 로그 재평가) | 인기 가중치 γ 2 → 1, Amazon 산 상품 제외(MAP +22 ~ 24%), H&M 최근성 λ = 0.9(MAP +7% · +4%). 같은 조건 비교에서 UME가 ItemKNN보다 네 칸 모두 정확 | [추천모델설계.md](docs/project/추천모델설계.md) |
 | 학습형 랭커 (H&M) | 규칙 상위 300개를 GBDT로 재정렬: MAP@12 **+36% · +18%** (두 분할 유의). 새 버전 `v1-g1-rk`로 등록 · 교체 | [추천모델설계.md](docs/project/추천모델설계.md) "학습형 랭커" |
 | DeepFM 랭커 (H&M) | PyTorch 직접 구현, 같은 특성 · 후보: MAP@12 **+40% · +19%** (GBDT와 같은 수준), 검증 AUC **0.768** (GBDT 0.769, 목표 ≥ 0.70) | [추천모델설계.md](docs/project/추천모델설계.md) "DeepFM 랭커" |
-| FAISS 색인 | 데이터셋별 HNSW · IVF-PQ. 정확 방식 대비 검색 일치율@10 **0.996**(HNSW), Stage-1 300개 재현율 **0.99**(IVF-PQ), p95 7ms 이하 | [검색.md](docs/project/검색.md) "FAISS 색인" |
+| FAISS 색인 | 데이터셋별 HNSW · IVF-PQ. 정확 방식 대비 검색 일치율@10 **0.996**(HNSW), Stage-1 300개 재현율 **0.99**(IVF-PQ), p95 6ms 이하 | [검색.md](docs/project/검색.md) "FAISS 색인" |
 | 추천 (서빙) | 세션 반영 · 소분류 다양성 재정렬(추천 상품 종류 +19%) · MAB 탐색 슬롯 · 색상 변형 묶기, 응답 p95 **46 ~ 59ms** (랭커 버전 H&M p95 111ms) | [추천모델설계.md](docs/project/추천모델설계.md), [MAB_탐색.md](docs/project/MAB_탐색.md) |
 | A/B (모의 고객 1만 명) | UME +1.6%p (p = 0.086), 브랜드충성 +13.2%p · 실용주의자 +6.0%p 유의 | [실제카탈로그_AB_파일럿.md](docs/project/실제카탈로그_AB_파일럿.md) |
 | 지속 학습 | 서버 지표 → runner → trainer → 후보 등록 자동 연결(CT 루프), 기존 모델과 MAP@12 · Recall@20 비교 (교체는 관리자) | [재학습.md](docs/project/재학습.md) |

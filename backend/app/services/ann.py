@@ -12,7 +12,7 @@
 
 색인 종류 (KINDS)
   flat   정확 내적 (기준선, 검증용)
-  hnsw   IndexHNSWFlat(M=32, efSearch=256) + IndexRefineFlat(k×4 재채점) — 기본
+  hnsw   IndexHNSWFlat(M=32, efSearch=256), k × 4개를 찾아 앞 k개 — 기본
   ivfpq  IndexIVFPQ(nlist ≈ √n, nprobe = nlist/4, 8비트 PQ) + IndexRefineFlat(k×16 재채점) — 메모리 절약형
   상품이 적은 데이터셋(< MIN_TRAIN)은 학습형 색인 대신 flat.
 
@@ -33,6 +33,7 @@ except ImportError:                      # faiss-cpu 미설치 환경 → 호출
 
 KINDS = ("flat", "hnsw", "ivfpq")
 MIN_TRAIN = 5000
+HNSW_K_FACTOR = 4                          # HNSW는 k × 4개를 찾아 앞 k개 (그래프 탐색이 내적에서 놓치는 이웃 보완)
 EPS = 1e-6                                # search_core.standardize 와 같은 분모 보정
 ITEM_MAT = {"text": "text", "text_image": "image", "image": "image"}   # 검색 모달리티 → 상품 행렬
 
@@ -49,11 +50,11 @@ def make_index(X: np.ndarray, kind: str = "hnsw", seed: int = 0):
     if kind == "flat" or n < MIN_TRAIN:
         idx = faiss.IndexFlatIP(d)
     elif kind == "hnsw":
-        base = faiss.IndexHNSWFlat(d, 32, faiss.METRIC_INNER_PRODUCT)
-        base.hnsw.efConstruction = 80
-        base.hnsw.efSearch = 256
-        idx = faiss.IndexRefineFlat(base)        # 후보 4배를 원래 벡터로 다시 채점 (내적 MIPS는 L2보다 그래프 탐색이 어려움)
-        idx.k_factor = 4
+        # HNSWFlat은 원래 벡터로 정확한 내적을 돌려주므로 재채점(IndexRefineFlat)은 벡터만 두 벌 저장한다 (+220MB).
+        # 대신 _search에서 k × HNSW_K_FACTOR개를 찾아 앞 k개를 쓴다 (같은 효과).
+        idx = faiss.IndexHNSWFlat(d, 32, faiss.METRIC_INNER_PRODUCT)
+        idx.hnsw.efConstruction = 80
+        idx.hnsw.efSearch = 256
     else:
         nlist = max(16, int(math.sqrt(n)))
         quant = faiss.IndexFlatIP(d)
@@ -123,9 +124,10 @@ class AnnIndex:
 
     def _search(self, src: _Source, v: np.ndarray, k: int):
         k = min(k, len(src.rows))
-        D, I = src.index.search(v, k)
+        kk = min(k * HNSW_K_FACTOR, len(src.rows)) if isinstance(src.index, faiss.IndexHNSWFlat) else k
+        D, I = src.index.search(v, kk)
         ok = I[0] >= 0
-        return I[0][ok], D[0][ok].astype(np.float64)
+        return I[0][ok][:k], D[0][ok][:k].astype(np.float64)
 
     # ---- 검색 (search_core.search 의 per_source_z · per_source_rank 와 같은 규칙) ----
     def search(self, queries: dict, weights: dict, k: int = 20, merge: str = "per_source_rank",
@@ -188,9 +190,16 @@ _lock = threading.Lock()
 
 
 def _build_into(ix, kind: str) -> None:
-    built = AnnIndex(ix.sources, ix.text, ix.image, kind=kind)
-    with _lock:
-        _cache[kind] = (ix, built)
+    try:
+        built = AnnIndex(ix.sources, ix.text, ix.image, kind=kind)
+        with _lock:
+            _cache[kind] = (ix, built)
+    except Exception as e:                                # noqa: BLE001 — 색인 실패해도 검색은 정확 방식으로 계속
+        print(f"[FAISS 색인 생성 실패 → 정확 방식 유지] {e}")
+    finally:
+        with _lock:
+            if _cache.get(("building", kind)) is ix:      # 예전 카탈로그 색인을 붙잡아 두지 않게
+                del _cache[("building", kind)]
 
 
 def get(ix, kind: str, wait: bool = False, min_items: int | None = None):
@@ -208,7 +217,8 @@ def get(ix, kind: str, wait: bool = False, min_items: int | None = None):
             _cache[("building", kind)] = ix
     if wait:
         _build_into(ix, kind)
-        return _cache[kind][1]
+        hit = _cache.get(kind)
+        return hit[1] if hit is not None and hit[0] is ix else None
     if not building:
         threading.Thread(target=_build_into, args=(ix, kind), daemon=True).start()
     return None
