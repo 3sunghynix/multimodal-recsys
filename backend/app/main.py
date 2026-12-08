@@ -98,6 +98,22 @@ if Path(settings.frontend_root).exists():
     app.mount("/app", StaticFiles(directory=settings.frontend_root, html=True), name="frontend")
 
 
+def _rss_mb() -> float | None:
+    """api 프로세스 상주 메모리(MB). Linux /proc 우선, 없으면 최대 상주량(getrusage), 둘 다 없으면 None (운용 지표, CT 경보)."""
+    try:
+        with open("/proc/self/status", encoding="ascii") as f:
+            for line in f:
+                if line.startswith("VmRSS:"):
+                    return round(int(line.split()[1]) / 1024, 1)
+    except OSError:
+        pass
+    try:
+        import resource
+        return round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1)
+    except (ImportError, OSError):
+        return None
+
+
 @app.get("/health", tags=["health"])
 def health():
     # TestClient처럼 lifespan을 실행하지 않는 환경에선 app.state.image_encoder가 없을 수 있다.
@@ -106,7 +122,8 @@ def health():
     # D1: 로드 실패 사유 — 설정됐을 때만 돌려줘서 정상 응답은 그대로 유지한다.
     body = {"status": "ok", "image_encoder": settings.image_encoder_model if enc else None,
             "text_encoder": settings.text_encoder_model if txt else None,
-            "text_encoder_backend": getattr(app.state, "text_encoder_backend", None)}
+            "text_encoder_backend": getattr(app.state, "text_encoder_backend", None),
+            "memory_rss_mb": _rss_mb()}                                   # 운용 지표 (monitoring.ct 메모리 경보)
     for name in ("image_encoder_error", "text_encoder_error"):
         err = getattr(app.state, name, None)
         if err:
