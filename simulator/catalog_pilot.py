@@ -16,12 +16,13 @@ from .config import load_config
 from .data import derived_seed, item_key, prepare
 from .engine import make_customers, simulate
 from .queries import ITEM_WORDS, image_keys, image_query_item, mark_has_image, text_query
+from .taste import load_taste
 
 
 ARM_MODELS = {"A": ("popularity", None), "B": ("ume", None), "C": ("ume", "explore")}
 
 
-def run(catalog, output, count, seed, api, arms="AB", batches=1, new_items=0, explore_cfg=None):
+def run(catalog, output, count, seed, api, arms="AB", batches=1, new_items=0, explore_cfg=None, taste_dir=None):
     """arms: "AB" (인기 vs UME) 또는 "ABC" (+ C = UME + MAB 탐색 슬롯).
     batches > 1이면 고객을 무작위 순서로 나눠 배치마다 행동을 재생하고, 그 노출 · 클릭을 메모리 집계에 더해
     다음 배치의 탐색 선택에 쓴다 (서비스에서 이벤트가 쌓이며 MAB가 배우는 것과 같은 흐름).
@@ -50,6 +51,7 @@ def run(catalog, output, count, seed, api, arms="AB", batches=1, new_items=0, ex
     customers, skipped = make_customers(data, config)
     if len(customers) != count:
         raise ValueError(f"Generated {len(customers)} of {count} customers: {skipped[:3]}")
+    taste = load_taste(taste_dir, config, seed)               # None = 기존 규칙 점수만 (조건 a)
 
     assignments = {}
     offset = 0
@@ -167,7 +169,7 @@ def run(catalog, output, count, seed, api, arms="AB", batches=1, new_items=0, ex
 
             replay = [{key: v for key, v in row.items() if key not in ("batch", "exploration_items")} | {"variant": None}
                       for row in batch_responses]
-            d, a = simulate([c for c in chunk], replay, data, config, output.name)
+            d, a = simulate([c for c in chunk], replay, data, config, output.name, taste=taste)
             for r in d + a:
                 r["variant"] = assignments[r["customer_id"]]
             decisions += d
@@ -183,7 +185,8 @@ def run(catalog, output, count, seed, api, arms="AB", batches=1, new_items=0, ex
 
     summary = summarize(customers, assignments, responses, searches, actions,
                         seed=seed, catalog_products=len(items), decisions=decisions, new_keys=new_keys)
-    summary.update(arms=arms, batches=batch_log if "C" in arms else len(chunks), new_items=len(new_db_ids))
+    summary.update(arms=arms, batches=batch_log if "C" in arms else len(chunks), new_items=len(new_db_ids),
+                   taste=taste.summary() if taste else None)
     summary["elapsed_seconds"] = round(time.perf_counter() - started, 1)
     summary["seconds_per_customer"] = round(summary["elapsed_seconds"] / count, 3)
     output.mkdir(parents=True, exist_ok=False)
@@ -296,13 +299,15 @@ def main():
     parser.add_argument("--new-items", type=int, default=0, help="이 실행 안에서만 신규 상품으로 지정할 상품 수")
     parser.add_argument("--explore-config", type=json.loads, default=None,
                         help='C 그룹 탐색 설정 JSON (기본: services/explore.py DEFAULT), 예: \'{"algorithm":"epsilon_greedy"}\'')
+    parser.add_argument("--taste-embeddings", type=Path, default=None,
+                        help="잠재 취향 임베딩 폴더 (simulator.build_taste_embeddings 결과). 없으면 규칙 점수만 (조건 a)")
     args = parser.parse_args()
     if args.customers < 2 or args.out.exists():
         parser.error("Use at least two customers and a new output folder")
     if args.batches < 1 or args.new_items < 0:
         parser.error("--batches >= 1, --new-items >= 0")
     print(json.dumps(run(args.catalog, args.out, args.customers, args.seed, args.api, args.arms, args.batches,
-                         args.new_items, args.explore_config), ensure_ascii=False, indent=2))
+                         args.new_items, args.explore_config, args.taste_embeddings), ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":
