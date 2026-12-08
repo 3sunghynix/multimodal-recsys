@@ -3,12 +3,15 @@
 시나리오:
   · 신규 고객 (이력 0): cold_start 적용, applied_rule=cold_start_popular_plus_trending
   · 이력 많은 고객 (≥5): 등록 모델 (popularity) 그대로, applied_rule=popular
-  · 트렌딩 로직: 최근 7일 vs 직전 7일 비교 — 두 윈도우의 가중치 합 차이가 큰 상품이 상위
+  · 트렌딩 로직: 데이터셋별 anchor(dataset_end) 기준 recent vs prior window 비교
+
+리뷰 #110 반영:
+  · 트렌딩 anchor 를 데이터셋별 dataset_end 로 (전역 아님)
+  · user_history_count 는 UME 입력 범위 (HISTORY_TYPES · is_setup 포함) 로
+  · cold_start 적용 시 상품별 reason 도 applied_rule 과 같은 값
 """
 from datetime import datetime, timedelta
-from uuid import uuid4
 
-import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
@@ -18,8 +21,8 @@ from app import recommenders
 from app.config import settings
 from app.main import app
 from app.models import Event, Item, ModelVersion, User
-from app.recommenders.cold_start import user_history_count
-from app.services.trending import trending_scored
+from app.recommenders.cold_start import HISTORY_TYPES, MIN_HISTORY_EVENTS, user_history_count
+from app.services.trending import trending_scored, trending_scored_multi
 
 T0 = datetime(2026, 12, 1, 12, 0, 0)       # anchor 를 명시적으로 (테스트 재현)
 
@@ -37,83 +40,132 @@ def env(tmp_path):
     app_db.init_db(engine)
     with Session() as s:
         items = [Item(source="amazon", source_item_id=str(i), title=f"item {i}", price=10.0 + i) for i in range(20)]
-        users = [User(source="amazon") for _ in range(3)]       # 0=신규, 1=이력많음, 2=예비
+        users = [User(source="amazon") for _ in range(3)]       # 0=신규, 1=이력많음, 2=예비('진짜 사용자', trending 이벤트 생성용)
         s.add_all(items + users)
         s.flush()
         iid = [it.id for it in items]
         uid = [u.id for u in users]
-        # 트렌딩 패턴 만들기:
-        #   item[0]: 최근 7일에 집중 (트렌딩 ↑)
-        #   item[1]: 직전 7일에 집중 (트렌딩 ↓ = growth < 0, 트렌딩 X)
-        #   item[2]: 양쪽 균등 (growth ≈ 0)
-        #   item[3-9]: 최근 7일에만 (트렌딩, growth > 0)
-        # 각 이벤트는 서로 다른 '진짜' 사용자 (users[2]) 가 생성 — service_users 통과
+        # 트렌딩 패턴 (users[2] = 진짜 사용자, service_users 통과, dataset_end anchor 역할):
+        #   item[0]: 최근 3건 (T0-1,-2,-3일) → recent=9, prior=0, growth=9
+        #   item[1]: 직전 3건 (T0-9,-10,-11일) → recent=0, prior=9, growth=−9 (제외)
+        #   item[2]: 양쪽 1건씩 → growth=0 (제외)
+        #   item[3]: 최근 3건 (T0-4,-5,-6일) → growth=9
+        # session_id=None 기본 → loaded_history 통과
         other = uid[2]
-        for i, (t, when) in enumerate([
-            (iid[0], T0 - timedelta(days=3)),                   # 최근
+        for t, when in [
+            (iid[0], T0 - timedelta(days=3)),
             (iid[0], T0 - timedelta(days=2)),
-            (iid[0], T0 - timedelta(days=1)),
-            (iid[1], T0 - timedelta(days=10)),                  # 직전
+            (iid[0], T0 - timedelta(days=1)),       # 이게 최대 → anchor
+            (iid[1], T0 - timedelta(days=10)),
             (iid[1], T0 - timedelta(days=11)),
             (iid[1], T0 - timedelta(days=9)),
             (iid[2], T0 - timedelta(days=3)),
             (iid[2], T0 - timedelta(days=10)),
-            (iid[3], T0 - timedelta(days=4)),                   # 최근만 (growth = 3)
+            (iid[3], T0 - timedelta(days=4)),
             (iid[3], T0 - timedelta(days=5)),
             (iid[3], T0 - timedelta(days=6)),
-        ]):
+        ]:
             s.add(Event(user_id=other, item_id=t, type="purchase", created_at=when))
-        # users[1]: 이력 5개 이상 (등록 모델 유지)
+        # users[1]: 이력 5개 이상 (등록 모델 유지). session_id 붙여서 loaded_history 에서 빠지게 (dataset_end 영향 X)
         for n in range(6):
             s.add(Event(user_id=uid[1], item_id=iid[10 + n], type="click",
-                        created_at=T0 - timedelta(days=1, hours=n)))
-        # popularity 활성 등록
+                        created_at=T0 - timedelta(days=1, hours=n), session_id="test_session"))
         s.add(ModelVersion(name="popularity", status="active"))
         s.commit()
         ids_struct = {"items": iid, "users": uid}
     return Session, ids_struct
 
 
-def test_user_history_count_excludes_setup_and_impression_views(env):
-    """is_setup=True, request_id 있는 view 는 이력 수에서 제외 (`service_users` 범위와 일치)."""
+# ─── user_history_count — UME 입력 범위 (리뷰 #110 수정) ───────────────────
+
+def test_user_history_count_includes_setup_matching_ume_input(env):
+    """리뷰 #110: is_setup=True 구매도 UME 는 이력으로 쓰므로 세야 한다 (A/B 가상 고객 보호)."""
     Session, ids = env
     with Session() as s:
         u = ids["users"][0]
         s.add_all([
-            Event(user_id=u, item_id=ids["items"][0], type="click", created_at=T0),
-            Event(user_id=u, item_id=ids["items"][1], type="purchase", is_setup=True, created_at=T0),  # 제외
-            Event(user_id=u, item_id=ids["items"][2], type="view",
-                  request_id=uuid4(), position=1, created_at=T0),                                      # 제외
+            Event(user_id=u, item_id=ids["items"][0], type="click", created_at=T0),             # ✓
+            Event(user_id=u, item_id=ids["items"][1], type="purchase", is_setup=True,           # ✓ (UME 입력에 포함)
+                  created_at=T0),
+            Event(user_id=u, item_id=ids["items"][2], type="add_to_cart", created_at=T0),      # ✓
         ])
         s.commit()
-        assert user_history_count(s, u) == 1          # click 1 개만
+        assert user_history_count(s, u) == 3          # UME 입력 범위: click · setup purchase · cart 전부
 
 
-def test_trending_prefers_items_with_growth(env):
-    """최근 7일 > 직전 7일 상품이 상위. growth 가 음수면 돌려주지 않는다."""
+def test_user_history_count_excludes_non_history_types(env):
+    """search · view · rating 은 UME 입력이 아니므로 세지 않는다."""
     Session, ids = env
     with Session() as s:
-        trend = trending_scored(s, k=10)
-        trend_ids = [i for i, _ in trend]
-    # item[0] (최근 3 vs 직전 0), item[3] (최근 3 vs 직전 0) 가 들어와야 함
+        u = ids["users"][0]
+        s.add_all([
+            Event(user_id=u, item_id=ids["items"][0], type="click", created_at=T0),            # ✓ HISTORY_TYPES
+            Event(user_id=u, item_id=ids["items"][1], type="view", created_at=T0),             # ✗ 노출/상세
+            Event(user_id=u, item_id=ids["items"][2], type="search", created_at=T0),           # ✗ 검색
+        ])
+        s.commit()
+        assert user_history_count(s, u) == 1          # click 1 개만 (HISTORY_TYPES)
+
+
+def test_history_types_matches_ume():
+    """cold_start.HISTORY_TYPES 와 ume.HISTORY_TYPES 가 같아야 (판정 == UME 입력)."""
+    from app.recommenders.ume import HISTORY_TYPES as UME_HISTORY
+    assert HISTORY_TYPES == UME_HISTORY
+
+
+# ─── 트렌딩 — 데이터셋별 anchor (리뷰 #110 수정) ───────────────────────────
+
+def test_trending_uses_dataset_end_not_global_anchor(env):
+    """리뷰 #110: anchor 는 전역 최신이 아니라 dataset_end(source) 로. 데이터셋별 fairness.
+
+    테스트: amazon dataset_end = T0-1일 (users[2]의 마지막 amazon 구매). 다른 시각 이벤트가 생겨도
+    dataset_end 는 변동하지 않는다 (loaded_history 가 session_id IS NULL 조건을 요구하므로).
+    """
+    Session, ids = env
+    with Session() as s:
+        trend = trending_scored(s, k=10, source="amazon")
+    trend_ids = [i for i, _ in trend]
+    # item[0] (recent 3건), item[3] (recent 3건) 는 들어와야 함
     assert ids["items"][0] in trend_ids and ids["items"][3] in trend_ids
-    # item[1] (최근 0 vs 직전 3) 는 growth 음수 → 제외
+    # item[1] (prior 3건, recent 0건) 는 growth 음수 → 제외
     assert ids["items"][1] not in trend_ids
+    # item[2] (양쪽 1건, growth 0) → 제외
+    assert ids["items"][2] not in trend_ids
 
 
-def test_trending_window_configurable(env):
-    """window_days 바꾸면 범위도 바뀌어야 한다 — 창 밖으로 벗어난 상품은 trending 에 안 들어온다."""
+def test_trending_empty_when_dataset_has_no_service_purchases(tmp_path):
+    """dataset_end 가 None 이면 (서비스 구매 없음) 빈 결과."""
+    engine = app_db.make_engine(f"sqlite:///{tmp_path / 'empty.db'}")
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    app_db.init_db(engine)
+    with Session() as s:
+        s.add(Item(source="hm", source_item_id="1", title="x"))
+        s.commit()
+        assert trending_scored(s, k=5, source="hm") == []
+
+
+def test_trending_requires_source_arg(env):
+    """source 는 필수 (리뷰 #110: 전역 anchor 금지)."""
+    Session, _ = env
+    with Session() as s:
+        with pytest.raises(TypeError):
+            trending_scored(s, k=10)                                                           # type: ignore[call-arg]
+
+
+def test_trending_multi_combines_sources(env):
+    """여러 데이터셋에서 라운드 로빈으로 섞어 돌려준다 (ColdStart 가 사용)."""
     Session, ids = env
     with Session() as s:
-        # item[1] 은 직전 7일에 있어서 growth 음수지만, 짧은 창(window=1) 안에서는 양쪽 모두 0 → 안 뜬다.
-        t1 = [i for i, _ in trending_scored(s, k=20, window_days=1)]
-        t7 = [i for i, _ in trending_scored(s, k=20, window_days=7)]
-    # window 가 넓어지면 더 많은 상품이 들어온다 (recent 가 넓어져 포함 상품 증가)
-    assert len(t7) >= len(t1)                                         # 넓은 창이 포함 상품 ≥
+        multi = trending_scored_multi(s, k=10)
+    multi_ids = [i for i, _ in multi]
+    # amazon 만 있는 테스트 환경에서 amazon 트렌딩이 그대로 섞여 들어와야 함
+    assert ids["items"][0] in multi_ids
 
+
+# ─── 라우터 분기 + reason (리뷰 #110 #3 수정) ──────────────────────────────
 
 def test_recommend_router_applies_cold_start_for_new_user(env):
-    """이력 0 인 신규 고객 → applied_rule=cold_start_popular_plus_trending, 등록 모델이 popularity 여도 교체."""
+    """이력 0 인 신규 고객 → applied_rule=cold_start_popular_plus_trending."""
     Session, ids = env
 
     def override():
@@ -129,6 +181,8 @@ def test_recommend_router_applies_cold_start_for_new_user(env):
     assert body["applied_rule"] == "cold_start_popular_plus_trending"
     assert body["history_events"] == 0
     assert len(body["items"]) == 5
+    # 리뷰 #110 #3: 상품별 reason 도 cold_start... 여야 (등록 모델 popularity 의 "popular" 로 잘못 나오던 버그)
+    assert all(r["reason"] == "cold_start_popular_plus_trending" for r in body["recommendations"])
 
 
 def test_recommend_router_keeps_registered_model_for_user_with_history(env):
@@ -146,13 +200,42 @@ def test_recommend_router_keeps_registered_model_for_user_with_history(env):
     finally:
         app.dependency_overrides.clear()
     assert body["applied_rule"] == "popular"
-    assert body["history_events"] >= 5
+    assert body["history_events"] >= MIN_HISTORY_EVENTS
     assert body["model"] == "popularity"
+
+
+def test_setup_history_counts_so_ab_customers_hit_personalized(env):
+    """리뷰 #110 #2: 가상 고객 시뮬레이션에서 is_setup 구매 5개 로 personalized 받아야 (cold_start 아님)."""
+    Session, ids = env
+
+    def override():
+        s = Session()
+        try: yield s
+        finally: s.close()
+
+    with Session() as s:
+        new_user = User(source="amazon")
+        s.add(new_user); s.flush()
+        uid = new_user.id
+        # 가상 고객의 전형 — initial_purchase_keys 를 is_setup=True 로 주입
+        for i in range(5):
+            s.add(Event(user_id=uid, item_id=ids["items"][i], type="purchase", is_setup=True,
+                        created_at=T0 - timedelta(days=30, hours=i)))
+        s.commit()
+
+    app.dependency_overrides[app_db.get_db] = override
+    try:
+        body = TestClient(app).get(f"/recommend/{uid}?k=5").json()
+    finally:
+        app.dependency_overrides.clear()
+    # 5개 이력이 세졌으니 cold_start 로 안 떨어짐 — A/B 가상 고객 보호 (리뷰 #110 #2)
+    assert body["history_events"] == 5
+    assert body["applied_rule"] == "popular"                          # 등록 모델 popularity 그대로
 
 
 def test_cold_start_mixes_popular_and_trending(env):
     """ColdStart 가 돌려주는 상품에 인기 + 트렌딩이 모두 섞여 있다 (중복 없이)."""
-    Session, ids = env
+    Session, _ = env
     with Session() as s:
         new_user = User(source="sim")
         s.add(new_user); s.commit()

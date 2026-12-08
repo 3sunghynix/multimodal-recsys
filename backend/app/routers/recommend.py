@@ -28,9 +28,6 @@ router = APIRouter(prefix="/recommend", tags=["recommend"])
 _REASON = {"popularity": "popular", "brand_popularity": "brand_match", "ume": "personalized",
            "cold_start": "cold_start_popular_plus_trending"}
 _RECENT_CLICK_LIMIT = 5
-# 팀 요구사항 (김형우 백엔드): 사용자 이력이 이 미만이면 등록 모델 대신 cold_start (인기 + 트렌딩) 로 바꾼다.
-# 응답의 applied_rule 로 어떤 규칙이 적용됐는지 표시한다.
-_NEW_USER_HISTORY_THRESHOLD = 5
 
 
 @router.get("/{user_id}", response_model=RecommendOut)
@@ -51,15 +48,15 @@ def recommend(user_id: int, k: int | None = None,
     if mv is None:
         raise HTTPException(409, "active 모델이 없습니다. /models 에서 등록 · 활성화하세요")
 
-    # 신규 사용자 규칙: 비 setup 비 노출 이벤트가 임계값 미만이면 cold_start 로 바꾼다.
-    # UME 가 이력이 적어도 돌아가긴 하지만 (random 벡터 평균 → 사실상 인기 순) 그 과정에서
-    # Two-Tower · 색인 로드 비용을 쓰고 해석도 애매. "명시 규칙" 으로 바꿔 두 가지 이득:
-    #   (1) 지연 안정 — Two-Tower 생략, 간단 쿼리로 끝 (2) 설명 가능 — applied_rule 로 투명.
-    from ..recommenders.cold_start import user_history_count
+    # 신규 사용자 규칙: UME 입력 범위와 같은 이력 (HISTORY_TYPES · is_setup 포함) 이 MIN_HISTORY_EVENTS 미만이면
+    # 등록 모델 대신 cold_start (인기 + 트렌딩) 로 바꾼다. 리뷰 #110: is_setup 을 빼면 서버 A/B 가상 고객 81% 가
+    # cold_start 로 떨어져 A·B 가 같은 결과를 받는다 → UME 와 같은 범위로 세야 공정.
+    # model_version_id · experiment_id 는 등록 모델 그대로 (A/B 추적 유지).
+    from ..recommenders.cold_start import MIN_HISTORY_EVENTS, user_history_count
     hist_count = user_history_count(db, user_id)
     applied_rule = _REASON.get(mv.name, mv.name)
-    if hist_count < _NEW_USER_HISTORY_THRESHOLD and mv.name != "cold_start":
-        # 등록 모델을 cold_start 로 치환. model_version_id / experiment_id 등은 그대로 (A/B 추적 유지).
+    cold_start_applied = hist_count < MIN_HISTORY_EVENTS and mv.name != "cold_start"
+    if cold_start_applied:
         recommender = recommenders.get("cold_start", {})
         applied_rule = _REASON["cold_start"]
     else:
@@ -83,7 +80,12 @@ def recommend(user_id: int, k: int | None = None,
     #   score_kind="rank"  → 모델이 점수를 돌려주지 않아 base 가 순위 기반 placeholder (1.0 → 0.0)
     # 자동 채점·리뷰에서 "모델 점수"로 오해되지 않도록 두 종류를 분리해 노출한다.
     score_kind = "model" if recommender.scored_native else "rank"
-    reason = recommender.fallback_reason or _REASON.get(mv.name, mv.name)   # 대체 경로면 그 이유 (예: UME 신규 고객 → popular)
+    # 리뷰 #110 수정: cold_start 로 교체됐을 땐 상품별 reason 도 cold_start_... 로 (등록 모델 UME 면 "personalized"
+    # 로 잘못 나오던 버그). applied_rule 과 상품별 reason 을 같은 라벨로 유지.
+    if cold_start_applied:
+        reason = applied_rule
+    else:
+        reason = recommender.fallback_reason or _REASON.get(mv.name, mv.name)   # 대체 경로면 그 이유 (예: UME 신규 → popular)
     # 최종 목록 = 탐색 슬롯 · 연속 제한까지 끝난 recs. position · impression_id · recommend_requests.item_ids 모두 이 순서
     # (Item 에 없는 id 는 방어적으로 빼고, 뺀 뒤 목록으로 position 을 다시 매긴다 — impression_id 와 item_ids 가 항상 일치).
     # 탐색 슬롯 상품은 모델 점수가 없으므로 순위 placeholder (score_kind="rank"), reason="mab_exploration".

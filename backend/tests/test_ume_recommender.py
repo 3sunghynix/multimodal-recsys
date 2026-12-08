@@ -245,6 +245,8 @@ def test_scored_values_match_numpy_and_api_labels_model(env):
 
 
 def test_reason_says_popular_when_ume_falls_back(env):
+    """신규 사용자 규칙 (팀 요구사항): 이력<5 신규 고객은 cold_start_popular_plus_trending 로 바뀜.
+    users[0] 는 이력 4개라 아래서 1개 추가해 UME 경로(personalized) 유지."""
     Session, ids, params, _ = env
 
     def override():
@@ -256,6 +258,9 @@ def test_reason_says_popular_when_ume_falls_back(env):
 
     with Session() as s:
         s.add(ModelVersion(name="ume", version="reason", status="active", params=params))
+        # users[0] 는 기본 4개 → cold_start 임계값 미만. UME 경로 유지하려면 +1
+        s.add(Event(user_id=ids["users"][0], item_id=ids["amazon"][7], type="click",
+                    created_at=T0 + timedelta(days=10)))
         cold = User(source="sim")
         s.add(cold)
         s.commit()
@@ -264,16 +269,18 @@ def test_reason_says_popular_when_ume_falls_back(env):
     try:
         client = TestClient(app)
         warm = client.get(f"/recommend/{ids['users'][0]}", params={"k": 3}).json()["recommendations"]
-        new = client.get(f"/recommend/{cold_id}", params={"k": 3}).json()["recommendations"]
+        new_body = client.get(f"/recommend/{cold_id}", params={"k": 3}).json()
         assert {r["reason"] for r in warm} == {"personalized"}
-        assert {r["reason"] for r in new} == {"popular"}          # 신규 고객은 인기로 대체됐다고 표시
+        # 리뷰 #110 #3: 신규 고객은 cold_start_popular_plus_trending 로 투명 표시 (이전엔 "popular" 로 모호)
+        assert new_body["applied_rule"] == "cold_start_popular_plus_trending"
+        assert {r["reason"] for r in new_body["recommendations"]} == {"cold_start_popular_plus_trending"}
     finally:
         app.dependency_overrides.clear()
 
 
 def test_score_basis_per_path(env):
-    """세 경로의 점수 단위가 달라서 응답 score_basis 로 구분한다 (#38 리뷰).
-    데이터셋 하나 → ume_zscore, 데이터셋 여럿 → rank_percentile (0 ~ 1), 신규 고객 → event_weight_sum (인기 대체)."""
+    """네 경로의 점수 단위가 달라서 응답 score_basis 로 구분한다 (#38 리뷰, 팀 요구사항 cold_start 추가).
+    데이터셋 하나 → ume_zscore, 데이터셋 여럿 → rank_percentile (0 ~ 1), 신규 고객 → popular_plus_trending (cold_start)."""
     Session, ids, params, _ = env
 
     def override():
@@ -285,6 +292,11 @@ def test_score_basis_per_path(env):
 
     with Session() as s:
         s.add(ModelVersion(name="ume", version="basis", status="active", params=params))
+        # users[0] 는 기본 4건, users[1] 는 2건 → cold_start 임계값(5) 미만. UME 경로 유지하려면 추가 이벤트.
+        s.add_all([Event(user_id=ids["users"][0], item_id=ids["amazon"][7], type="click",
+                         created_at=T0 + timedelta(days=10))])
+        s.add_all([Event(user_id=ids["users"][1], item_id=ids["amazon"][j], type="click",
+                         created_at=T0 + timedelta(hours=j)) for j in range(2, 6)])
         cold = User(source="sim")
         s.add(cold)
         s.commit()
@@ -300,9 +312,10 @@ def test_score_basis_per_path(env):
         assert {r["score_basis"] for r in single} == {"ume_zscore"}
         assert {r["score_basis"] for r in multi} == {"rank_percentile"}
         assert all(0.0 <= r["score"] <= 1.0 for r in multi)
-        assert {r["score_basis"] for r in new} == {"event_weight_sum"}
+        # 신규 고객: cold_start 로 교체 → popular_plus_trending basis, cold_start_... reason
+        assert {r["score_basis"] for r in new} == {"popular_plus_trending"}
         assert {r["score_kind"] for r in single + multi + new} == {"model"}
-        assert {r["reason"] for r in new} == {"popular"}
+        assert {r["reason"] for r in new} == {"cold_start_popular_plus_trending"}
     finally:
         app.dependency_overrides.clear()
 

@@ -1,25 +1,26 @@
 """트렌딩 상품 — 최근 판매가 직전 기간보다 늘어난 상품 (팀 요구사항: 신규 사용자 규칙).
 
 정의
-    상품마다 **최근 7일 이벤트 가중치 합계** vs **직전 7일 가중치 합계** 를 비교.
-    growth(i) = recent_7d(i) − prior_7d(i)
-    트렌딩 상품 = growth > 0 인 상품, growth 내림차순 정렬.
+    데이터셋마다 **그 데이터셋의 적재 이력 마지막 구매 시각**(`event_scope.dataset_end`)을 anchor 로 잡고,
+    상품마다 recent window vs prior window 가중치 합 차이 비교.
+        growth(i) = recent_window(i) − prior_window(i)
+    트렌딩 상품 = growth > 0 인 상품, growth 내림차순.
 
-왜 "증가" 인가
-    단순 최근 7일 누적 인기는 "인기 상품" 과 겹친다 (Popularity 가 이미 최근 창 사용). 신규
-    사용자에게 인기 + 트렌딩 을 함께 보일 때 두 리스트가 겹치지 않으려면 **상대적 변화** 가
-    필요하다. 트렌딩은 "지금 뜨고 있는 상품" (예: 계절 전환 · 신규 브랜드 런칭), 인기는 "지난
-    7일 많이 팔린 상품" — 정보가 보완적.
+왜 데이터셋별 anchor 인가 (리뷰 #110 피드백)
+    전역 최신 이벤트 시각을 쓰면 데이터셋 적재 시점이 달라 (H&M 2020-09 끝 · Amazon 2023-03 끝)
+    오래된 데이터셋 상품이 트렌딩 창에 절대 못 들어옵니다. 실시간 데모 클릭 하나로 anchor 가 흔들리는
+    문제도 있습니다. 인기 창 · 배지 · 랭커 t_ref 가 쓰는 dataset_end 와 같은 기준으로 맞춥니다.
+
+왜 "증가량" 인가
+    단순 최근 창 인기는 Popularity 가 이미 cover. 증가량이어야 인기 리스트와 겹치지 않고
+    "지금 뜨고 있는 것" 이라는 보완 정보가 됨.
 
 집계 범위
-    popularity.py 와 같은 범위: `event_scope.service_users()` (시뮬레이터 고객 제외) ·
-    `not_impression()` (추천 노출 view 제외, request_id 없는 '진짜' 이벤트만) · `is_setup=False`
-    (초기 이력 적재 제외). 가중치는 popularity.WEIGHTS 재사용.
+    popularity.py 와 같은 범위: `service_users` (시뮬 고객 제외) · `not_impression` (추천 view 제외) ·
+    `is_setup=False`. 가중치 WEIGHTS 재사용.
 
-구현
-    두 윈도우를 CASE 로 한 번에 계산 → GROUP BY item_id → ORDER BY growth DESC.
-    기준 시각 anchor: 전역 최신 이벤트 시각 (데이터셋 혼합 서비스 — 상품 단위). 데이터셋별로
-    다른 시각을 쓰면 트렌딩 비교가 데이터셋 간 불공평해진다.
+여러 데이터셋 묶기: `trending_scored_multi()` — source 별 trending_scored 결과를 데이터셋 비율대로
+섞어 돌려준다 (ColdStart 가 쓴다).
 """
 from __future__ import annotations
 
@@ -30,41 +31,42 @@ from sqlalchemy.orm import Session
 
 from ..models import Event, Item
 from ..recommenders.popularity import WEIGHTS
-from ..services.event_scope import not_impression, service_users
+from ..services.event_scope import dataset_end, not_impression, service_users
 from ..services.variants import first_per_variant, variant_key
 
-__all__ = ["trending_scored"]
+__all__ = ["trending_scored", "trending_scored_multi", "catalog_sources"]
 
 
-def trending_scored(db: Session, k: int, window_days: int = 7,
+def catalog_sources(db: Session) -> list[str]:
+    """카탈로그에 있는 데이터셋 목록 (amazon · hm · ...). popularity · 집계 등과 같은 범위."""
+    return [s for (s,) in db.execute(select(Item.source).distinct()).all() if s]
+
+
+def trending_scored(db: Session, k: int, source: str, window_days: int = 7,
                     exclude: tuple[int, ...] = (), per_variant: int | None = 1) -> list[tuple[int, float]]:
-    """(id, growth) 쌍, growth = 최근 window_days 가중치 합 − 직전 window_days 합. growth 큰 순.
+    """(id, growth) 쌍, growth = recent 가중치 합 − prior 가중치 합. growth 큰 순.
 
-    growth > 0 인 상품만 돌려준다 (하락 상품은 트렌딩 아님). 결과가 k 보다 적으면 그대로 반환.
-    exclude · per_variant 는 popularity 와 같은 의미 (이미 추천된 상품 제외, 같은 옷 N개까지).
+    **source**: 데이터셋 (amazon · hm). 반드시 지정 — 데이터셋별 anchor 로 창을 잡는다 (리뷰 #110).
+    anchor 없으면 (= 서비스 구매 없음) 빈 결과.
     """
-    # 기준 시각: 서비스 이벤트의 최신 created_at. 없으면 DB 의 현재 시각 (테스트 환경).
-    anchor = db.scalar(service_users(
-        select(func.max(Event.created_at))
-        .where(Event.is_setup == False, not_impression())               # noqa: E712
-    ))
+    anchor = dataset_end(db, source)
     if anchor is None:
         return []
     recent_from = anchor - timedelta(days=window_days)
     prior_from = anchor - timedelta(days=2 * window_days)
-    # 두 윈도우 각각의 가중치 합. recent: [recent_from, anchor]. prior: [prior_from, recent_from).
-    w_recent = case(*[(Event.type == t, v) for t, v in WEIGHTS.items()], else_=0.0)
-    w_prior = case(*[(Event.type == t, v) for t, v in WEIGHTS.items()], else_=0.0)
-    recent_sum = func.sum(case((Event.created_at >= recent_from, w_recent), else_=0.0)).label("recent")
+    w = case(*[(Event.type == t, v) for t, v in WEIGHTS.items()], else_=0.0)
+    recent_sum = func.sum(case((Event.created_at >= recent_from, w), else_=0.0)).label("recent")
     prior_sum = func.sum(case(
-        ((Event.created_at >= prior_from) & (Event.created_at < recent_from), w_prior), else_=0.0
+        ((Event.created_at >= prior_from) & (Event.created_at < recent_from), w), else_=0.0
     )).label("prior")
     growth = (recent_sum - prior_sum).label("growth")
 
     q = service_users(select(Event.item_id, recent_sum, prior_sum, growth)
-                      .where(Event.item_id.is_not(None), Event.is_setup == False,         # noqa: E712
+                      .join(Item, Item.id == Event.item_id)
+                      .where(Event.item_id.is_not(None), Event.is_setup == False,       # noqa: E712
                              not_impression(),
-                             Event.created_at >= prior_from)
+                             Item.source == source,
+                             Event.created_at >= prior_from, Event.created_at <= anchor)
                       .group_by(Event.item_id)
                       .having(recent_sum > prior_sum)                   # growth > 0 만
                       .order_by(growth.desc(), Event.item_id))
@@ -80,3 +82,25 @@ def trending_scored(db: Session, k: int, window_days: int = 7,
         keep = first_per_variant([i for i, _ in scored], [keys.get(i, "") for i, _ in scored], k, per_variant)
         scored = [(i, score_of[i]) for i in keep]
     return scored[:k]
+
+
+def trending_scored_multi(db: Session, k: int, window_days: int = 7,
+                          exclude: tuple[int, ...] = (), per_variant: int | None = 1) -> list[tuple[int, float]]:
+    """카탈로그 모든 데이터셋에서 트렌딩을 뽑고 라운드 로빈으로 섞는다. 각 데이터셋 결과는 그 데이터셋의
+    dataset_end 기준으로 공정 — 적재 시점이 달라도 공정 비교. 반환 순서는 데이터셋별 1위 → 2위 → ... 라운드 로빈.
+    """
+    sources = catalog_sources(db)
+    per_src = {src: trending_scored(db, k, src, window_days, exclude, per_variant) for src in sources}
+    # 라운드 로빈 섞기 — 데이터셋별 1위 → 2위 → ... (한 데이터셋이 빠지면 다른 데이터셋이 자연스럽게 채움).
+    out: list[tuple[int, float]] = []
+    seen: set[int] = set()
+    for i in range(k):
+        for src in sources:
+            if i < len(per_src[src]):
+                item_id, growth = per_src[src][i]
+                if item_id not in seen:
+                    out.append((item_id, growth))
+                    seen.add(item_id)
+                    if len(out) >= k:
+                        return out
+    return out
