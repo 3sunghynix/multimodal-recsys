@@ -25,7 +25,7 @@ import pandas as pd
 
 from .config import load_config
 from .data import derived_seed, item_key, prepare
-from .engine import click_probability, item_features, make_customers
+from .engine import click_probability, effective_preferences, item_features, make_customers
 from .server import map_items
 
 ACTIONS = ("click", "add_to_cart", "purchase")
@@ -84,8 +84,9 @@ class PersonaBehavior:
                 out[position] = []
                 continue
             f = item_features(c, item, self.products)
-            score = sum(w * f[name] for name, w in spec["preference_weights"].items())
-            probs = {"click": click_probability(score, self.config, spec),
+            weights, click_spec = effective_preferences(c, spec)
+            score = sum(w * f[name] for name, w in weights.items())
+            probs = {"click": click_probability(score, self.config, click_spec),
                      "add_to_cart": overrides.get("cart_probability", self.config["behavior"]["add_to_cart"]["probability"]),
                      "purchase": overrides.get("purchase_probability", self.config["behavior"]["purchase"]["probability"])}
             done = []

@@ -1,0 +1,477 @@
+{
+ "csv": "2019-Oct.csv",
+ "events": 42448764,
+ "a1_end": "2019-10-21",
+ "scopes": {
+  "apparel": {
+   "visitors_A1": 176969,
+   "eligible_A1": 3268,
+   "excluded_share": 0.9815,
+   "assigned_share": {
+    "impulse_buyer": 0.3464,
+    "unassigned": 0.2696,
+    "practical": 0.1744,
+    "window_shopper": 0.1316,
+    "trendsetter": 0.078
+   },
+   "overall_eligible_A2": {
+    "view_pairs": 13532,
+    "cart_pairs": 1,
+    "cart_probability": 7.389890629618682e-05,
+    "purchase_probability": 1.0
+   },
+   "personas": {
+    "practical": {
+     "visitors": 570,
+     "sessions": {
+      "views_per_session_mean": 25.951,
+      "views_per_session_median": 8.5,
+      "sessions_per_visitor_mean": 1.0,
+      "revisit_gap_hours_median": null
+     },
+     "view_pairs": 3826,
+     "cart_pairs": 0,
+     "cart_probability": 0.0,
+     "purchase_probability": null,
+     "cart": {
+      "rees46": 0.0,
+      "rees46_ci95": [
+       0.0,
+       0.001
+      ],
+      "calibrated": 0.0809,
+      "calibrated_ci95": [
+       0.0595,
+       0.109
+      ],
+      "old": 0.12,
+      "inside_calibrated_ci": false,
+      "closer_than_old": true,
+      "pass": true
+     },
+     "purchase": {
+      "rees46": null,
+      "pass": null
+     }
+    },
+    "impulse_buyer": {
+     "visitors": 1132,
+     "sessions": {
+      "views_per_session_mean": 9.844,
+      "views_per_session_median": 4.0,
+      "sessions_per_visitor_mean": 1.0,
+      "revisit_gap_hours_median": null
+     },
+     "view_pairs": 1490,
+     "cart_pairs": 1,
+     "cart_probability": 0.0006711409395973154,
+     "purchase_probability": 1.0,
+     "cart": {
+      "rees46": 0.0007,
+      "rees46_ci95": [
+       0.0001,
+       0.0038
+      ],
+      "calibrated": 0.051,
+      "calibrated_ci95": [
+       0.0394,
+       0.0656
+      ],
+      "old": 0.25,
+      "inside_calibrated_ci": false,
+      "closer_than_old": true,
+      "pass": true
+     },
+     "purchase": {
+      "rees46": 1.0,
+      "rees46_ci95": [
+       0.2065,
+       1.0
+      ],
+      "calibrated": 0.6104,
+      "calibrated_ci95": [
+       0.4987,
+       0.7116
+      ],
+      "old": 0.5,
+      "inside_calibrated_ci": false,
+      "closer_than_old": true,
+      "pass": true
+     }
+    },
+    "careful_explorer": {
+     "visitors": 0,
+     "sessions": {},
+     "view_pairs": 0,
+     "cart_pairs": 0,
+     "cart_probability": null,
+     "purchase_probability": null,
+     "cart": {
+      "rees46": null,
+      "pass": null
+     },
+     "purchase": {
+      "rees46": null,
+      "pass": null
+     }
+    },
+    "trendsetter": {
+     "visitors": 255,
+     "sessions": {
+      "views_per_session_mean": 15.737,
+      "views_per_session_median": 7.0,
+      "sessions_per_visitor_mean": 1.0,
+      "revisit_gap_hours_median": null
+     },
+     "view_pairs": 853,
+     "cart_pairs": 0,
+     "cart_probability": 0.0,
+     "purchase_probability": null,
+     "cart": {
+      "rees46": 0.0,
+      "rees46_ci95": [
+       0.0,
+       0.0045
+      ],
+      "calibrated": 0.0272,
+      "calibrated_ci95": [
+       0.0227,
+       0.0325
+      ],
+      "old": 0.15,
+      "inside_calibrated_ci": false,
+      "closer_than_old": true,
+      "pass": true
+     },
+     "purchase": {
+      "rees46": null,
+      "pass": null
+     }
+    },
+    "window_shopper": {
+     "visitors": 430,
+     "sessions": {
+      "views_per_session_mean": 33.815,
+      "views_per_session_median": 13.0,
+      "sessions_per_visitor_mean": 1.0,
+      "revisit_gap_hours_median": null
+     },
+     "view_pairs": 5361,
+     "cart_pairs": 0,
+     "cart_probability": 0.0,
+     "purchase_probability": null,
+     "cart": {
+      "rees46": 0.0,
+      "rees46_ci95": [
+       0.0,
+       0.0007
+      ],
+      "calibrated": 0.0469,
+      "calibrated_ci95": [
+       0.0443,
+       0.0496
+      ],
+      "old": 0.05,
+      "inside_calibrated_ci": false,
+      "closer_than_old": true,
+      "pass": true
+     },
+     "purchase": {
+      "rees46": null,
+      "pass": null
+     }
+    }
+   },
+   "passes": 5,
+   "cells": 5,
+   "exploratory_price_brand": {
+    "value_seeker": {
+     "visitors": 817,
+     "view_pairs": 2818,
+     "cart_pairs": 0,
+     "cart_probability": 0.0,
+     "purchase_probability": null,
+     "calibrated_filled": {
+      "cart_probability": 0.0881,
+      "purchase_probability": 0.6338
+     },
+     "old": {
+      "cart_probability": 0.08,
+      "purchase_probability": 0.3
+     }
+    },
+    "brand_loyal": {
+     "visitors": 188,
+     "view_pairs": 1605,
+     "cart_pairs": 0,
+     "cart_probability": 0.0,
+     "purchase_probability": null,
+     "calibrated_filled": {
+      "cart_probability": 0.0881,
+      "purchase_probability": 0.6338
+     },
+     "old": {
+      "cart_probability": 0.15,
+      "purchase_probability": 0.45
+     }
+    }
+   }
+  },
+  "all": {
+   "visitors_A1": 2223526,
+   "eligible_A1": 338100,
+   "excluded_share": 0.8479,
+   "assigned_share": {
+    "unassigned": 0.3603,
+    "impulse_buyer": 0.1848,
+    "practical": 0.1779,
+    "window_shopper": 0.1566,
+    "trendsetter": 0.1204
+   },
+   "overall_eligible_A2": {
+    "view_pairs": 1420204,
+    "cart_pairs": 59510,
+    "cart_probability": 0.041871449453740446,
+    "purchase_probability": 0.6370694001008234
+   },
+   "personas": {
+    "practical": {
+     "visitors": 60147,
+     "sessions": {
+      "views_per_session_mean": 18.367,
+      "views_per_session_median": 8.0,
+      "sessions_per_visitor_mean": 1.0,
+      "revisit_gap_hours_median": null
+     },
+     "view_pairs": 275892,
+     "cart_pairs": 21247,
+     "cart_probability": 0.07695402548823453,
+     "purchase_probability": 0.7976184873158564,
+     "cart": {
+      "rees46": 0.077,
+      "rees46_ci95": [
+       0.076,
+       0.078
+      ],
+      "calibrated": 0.0809,
+      "calibrated_ci95": [
+       0.0595,
+       0.109
+      ],
+      "old": 0.12,
+      "inside_calibrated_ci": true,
+      "closer_than_old": true,
+      "pass": true
+     },
+     "purchase": {
+      "rees46": 0.7976,
+      "rees46_ci95": [
+       0.7922,
+       0.803
+      ],
+      "calibrated": 0.3729,
+      "calibrated_ci95": [
+       0.2608,
+       0.5005
+      ],
+      "old": 0.45,
+      "inside_calibrated_ci": false,
+      "closer_than_old": false,
+      "pass": false
+     }
+    },
+    "impulse_buyer": {
+     "visitors": 62488,
+     "sessions": {
+      "views_per_session_mean": 11.382,
+      "views_per_session_median": 5.0,
+      "sessions_per_visitor_mean": 1.0,
+      "revisit_gap_hours_median": null
+     },
+     "view_pairs": 133376,
+     "cart_pairs": 7286,
+     "cart_probability": 0.05453005038387716,
+     "purchase_probability": 0.7112270107054626,
+     "cart": {
+      "rees46": 0.0545,
+      "rees46_ci95": [
+       0.0533,
+       0.0558
+      ],
+      "calibrated": 0.051,
+      "calibrated_ci95": [
+       0.0394,
+       0.0656
+      ],
+      "old": 0.25,
+      "inside_calibrated_ci": true,
+      "closer_than_old": true,
+      "pass": true
+     },
+     "purchase": {
+      "rees46": 0.7112,
+      "rees46_ci95": [
+       0.7007,
+       0.7215
+      ],
+      "calibrated": 0.6104,
+      "calibrated_ci95": [
+       0.4987,
+       0.7116
+      ],
+      "old": 0.5,
+      "inside_calibrated_ci": true,
+      "closer_than_old": true,
+      "pass": true
+     }
+    },
+    "careful_explorer": {
+     "visitors": 0,
+     "sessions": {},
+     "view_pairs": 0,
+     "cart_pairs": 0,
+     "cart_probability": null,
+     "purchase_probability": null,
+     "cart": {
+      "rees46": null,
+      "pass": null
+     },
+     "purchase": {
+      "rees46": null,
+      "pass": null
+     }
+    },
+    "trendsetter": {
+     "visitors": 40697,
+     "sessions": {
+      "views_per_session_mean": 11.513,
+      "views_per_session_median": 5.0,
+      "sessions_per_visitor_mean": 1.0,
+      "revisit_gap_hours_median": null
+     },
+     "view_pairs": 84601,
+     "cart_pairs": 5062,
+     "cart_probability": 0.05979834753726315,
+     "purchase_probability": 0.5918609245357567,
+     "cart": {
+      "rees46": 0.0598,
+      "rees46_ci95": [
+       0.0582,
+       0.0614
+      ],
+      "calibrated": 0.0272,
+      "calibrated_ci95": [
+       0.0227,
+       0.0325
+      ],
+      "old": 0.15,
+      "inside_calibrated_ci": false,
+      "closer_than_old": true,
+      "pass": true
+     },
+     "purchase": {
+      "rees46": 0.5919,
+      "rees46_ci95": [
+       0.5783,
+       0.6053
+      ],
+      "calibrated": 0.1779,
+      "calibrated_ci95": [
+       0.1268,
+       0.2438
+      ],
+      "old": 0.35,
+      "inside_calibrated_ci": false,
+      "closer_than_old": false,
+      "pass": false
+     }
+    },
+    "window_shopper": {
+     "visitors": 52935,
+     "sessions": {
+      "views_per_session_mean": 30.81,
+      "views_per_session_median": 15.0,
+      "sessions_per_visitor_mean": 1.0,
+      "revisit_gap_hours_median": null
+     },
+     "view_pairs": 575904,
+     "cart_pairs": 10472,
+     "cart_probability": 0.01818011335222537,
+     "purchase_probability": 0.38961038961038963,
+     "cart": {
+      "rees46": 0.0182,
+      "rees46_ci95": [
+       0.0178,
+       0.0185
+      ],
+      "calibrated": 0.0469,
+      "calibrated_ci95": [
+       0.0443,
+       0.0496
+      ],
+      "old": 0.05,
+      "inside_calibrated_ci": false,
+      "closer_than_old": true,
+      "pass": true
+     },
+     "purchase": {
+      "rees46": 0.3896,
+      "rees46_ci95": [
+       0.3803,
+       0.399
+      ],
+      "calibrated": 0.4979,
+      "calibrated_ci95": [
+       0.4717,
+       0.524
+      ],
+      "old": 0.2,
+      "inside_calibrated_ci": false,
+      "closer_than_old": true,
+      "pass": true
+     }
+    }
+   },
+   "passes": 6,
+   "cells": 8,
+   "exploratory_price_brand": {
+    "value_seeker": {
+     "visitors": 61277,
+     "view_pairs": 232823,
+     "cart_pairs": 10293,
+     "cart_probability": 0.044179483985688696,
+     "purchase_probability": 0.6991159040124356,
+     "calibrated_filled": {
+      "cart_probability": 0.0881,
+      "purchase_probability": 0.6338
+     },
+     "old": {
+      "cart_probability": 0.08,
+      "purchase_probability": 0.3
+     }
+    },
+    "brand_loyal": {
+     "visitors": 28571,
+     "view_pairs": 149464,
+     "cart_pairs": 13298,
+     "cart_probability": 0.088904351549537,
+     "purchase_probability": 0.8183185441419762,
+     "calibrated_filled": {
+      "cart_probability": 0.0881,
+      "purchase_probability": 0.6338
+     },
+     "old": {
+      "cart_probability": 0.15,
+      "purchase_probability": 0.45
+     }
+    }
+   }
+  }
+ },
+ "success": {
+  "rule": "apparel passes >= 6 of 10",
+  "passes": 5,
+  "cells": 5,
+  "met": false
+ }
+}

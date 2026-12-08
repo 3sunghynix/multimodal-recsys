@@ -1,0 +1,417 @@
+{
+ "show": 10,
+ "k_real": 50,
+ "seed": 42,
+ "hm": {
+  "source": "hm",
+  "p2_start": "2020-09-02 00:00:00",
+  "history_end": "2020-09-01 00:00:00",
+  "eval_users": 3000,
+  "towers_trained_until": "2020-09-01 00:00:00",
+  "leak_free": true,
+  "means": {
+   "real_hits@10": {
+    "popularity": 0.066333,
+    "two_tower": 0.127333,
+    "ume": 0.171667
+   },
+   "real_hit@50": {
+    "popularity": 0.176333,
+    "two_tower": 0.181667,
+    "ume": 0.261
+   },
+   "sim_old": {
+    "popularity": 0.023484,
+    "two_tower": 0.021777,
+    "ume": 0.023951
+   },
+   "sim_final": {
+    "popularity": 0.032702,
+    "two_tower": 0.038195,
+    "ume": 0.053806
+   }
+  },
+  "pairs": {
+   "real_hits@10": {
+    "ume_vs_popularity": {
+     "diff": 0.105333,
+     "ci95": [
+      0.087,
+      0.125
+     ],
+     "rel": 1.588,
+     "winner": "ume"
+    },
+    "two_tower_vs_popularity": {
+     "diff": 0.061,
+     "ci95": [
+      0.044667,
+      0.079
+     ],
+     "rel": 0.92,
+     "winner": "two_tower"
+    },
+    "ume_vs_two_tower": {
+     "diff": 0.044333,
+     "ci95": [
+      0.034325,
+      0.055333
+     ],
+     "rel": 0.348,
+     "winner": "ume"
+    }
+   },
+   "real_hit@50": {
+    "ume_vs_popularity": {
+     "diff": 0.084667,
+     "ci95": [
+      0.066667,
+      0.104333
+     ],
+     "rel": 0.48,
+     "winner": "ume"
+    },
+    "two_tower_vs_popularity": {
+     "diff": 0.005333,
+     "ci95": [
+      -0.013333,
+      0.024667
+     ],
+     "rel": 0.03,
+     "winner": "tie"
+    },
+    "ume_vs_two_tower": {
+     "diff": 0.079333,
+     "ci95": [
+      0.068333,
+      0.09
+     ],
+     "rel": 0.437,
+     "winner": "ume"
+    }
+   },
+   "sim_old": {
+    "ume_vs_popularity": {
+     "diff": 0.000467,
+     "ci95": [
+      0.00041,
+      0.000517
+     ],
+     "rel": 0.02,
+     "winner": "ume"
+    },
+    "two_tower_vs_popularity": {
+     "diff": -0.001707,
+     "ci95": [
+      -0.001778,
+      -0.001645
+     ],
+     "rel": -0.073,
+     "winner": "popularity"
+    },
+    "ume_vs_two_tower": {
+     "diff": 0.002174,
+     "ci95": [
+      0.00213,
+      0.002222
+     ],
+     "rel": 0.1,
+     "winner": "ume"
+    }
+   },
+   "sim_final": {
+    "ume_vs_popularity": {
+     "diff": 0.021104,
+     "ci95": [
+      0.020639,
+      0.021524
+     ],
+     "rel": 0.645,
+     "winner": "ume"
+    },
+    "two_tower_vs_popularity": {
+     "diff": 0.005494,
+     "ci95": [
+      0.004938,
+      0.006018
+     ],
+     "rel": 0.168,
+     "winner": "two_tower"
+    },
+    "ume_vs_two_tower": {
+     "diff": 0.015611,
+     "ci95": [
+      0.015279,
+      0.01594
+     ],
+     "rel": 0.409,
+     "winner": "ume"
+    }
+   }
+  },
+  "operations": {
+   "old": {
+    "popularity": {
+     "ctr_per_impression": 0.04309,
+     "purchases_per_impression": 0.002348,
+     "click_customer_rate": 0.33521,
+     "clipped_impression_share": 0.0
+    },
+    "two_tower": {
+     "ctr_per_impression": 0.04039,
+     "purchases_per_impression": 0.002178,
+     "click_customer_rate": 0.31951,
+     "clipped_impression_share": 0.0
+    },
+    "ume": {
+     "ctr_per_impression": 0.04394,
+     "purchases_per_impression": 0.002395,
+     "click_customer_rate": 0.34201,
+     "clipped_impression_share": 0.0
+    },
+    "required_per_group_mde10": 3186,
+    "required_per_group_observed_ume_vs_popularity": 76028
+   },
+   "final": {
+    "popularity": {
+     "ctr_per_impression": 0.11105,
+     "purchases_per_impression": 0.00327,
+     "click_customer_rate": 0.62404,
+     "clipped_impression_share": 0.1052
+    },
+    "two_tower": {
+     "ctr_per_impression": 0.12814,
+     "purchases_per_impression": 0.00382,
+     "click_customer_rate": 0.70726,
+     "clipped_impression_share": 0.361
+    },
+    "ume": {
+     "ctr_per_impression": 0.17984,
+     "purchases_per_impression": 0.005381,
+     "click_customer_rate": 0.81672,
+     "clipped_impression_share": 0.3847
+    },
+    "required_per_group_mde10": 910,
+    "required_per_group_observed_ume_vs_popularity": 84
+   }
+  },
+  "agreement": {
+   "old": {
+    "ume_vs_popularity": true,
+    "two_tower_vs_popularity": false,
+    "ume_vs_two_tower": true
+   },
+   "final": {
+    "ume_vs_popularity": true,
+    "two_tower_vs_popularity": true,
+    "ume_vs_two_tower": true
+   }
+  }
+ },
+ "amazon": {
+  "source": "amazon",
+  "p2_start": "2023-02-22 00:00:00",
+  "history_end": "2023-02-21 23:59:55.247000",
+  "eval_users": 3000,
+  "towers_trained_until": "2023-02-21 23:59:55.247000",
+  "leak_free": true,
+  "means": {
+   "real_hits@10": {
+    "popularity": 0.014667,
+    "two_tower": 0.016333,
+    "ume": 0.026333
+   },
+   "real_hit@50": {
+    "popularity": 0.033667,
+    "two_tower": 0.045,
+    "ume": 0.065333
+   },
+   "sim_old": {
+    "popularity": 0.030545,
+    "two_tower": 0.022132,
+    "ume": 0.026822
+   },
+   "sim_final": {
+    "popularity": 0.024182,
+    "two_tower": 0.028273,
+    "ume": 0.045255
+   }
+  },
+  "pairs": {
+   "real_hits@10": {
+    "ume_vs_popularity": {
+     "diff": 0.011667,
+     "ci95": [
+      0.006,
+      0.017667
+     ],
+     "rel": 0.795,
+     "winner": "ume"
+    },
+    "two_tower_vs_popularity": {
+     "diff": 0.001667,
+     "ci95": [
+      -0.004342,
+      0.007667
+     ],
+     "rel": 0.114,
+     "winner": "tie"
+    },
+    "ume_vs_two_tower": {
+     "diff": 0.01,
+     "ci95": [
+      0.003667,
+      0.017
+     ],
+     "rel": 0.612,
+     "winner": "ume"
+    }
+   },
+   "real_hit@50": {
+    "ume_vs_popularity": {
+     "diff": 0.031667,
+     "ci95": [
+      0.023,
+      0.040667
+     ],
+     "rel": 0.941,
+     "winner": "ume"
+    },
+    "two_tower_vs_popularity": {
+     "diff": 0.011333,
+     "ci95": [
+      0.001333,
+      0.020675
+     ],
+     "rel": 0.337,
+     "winner": "two_tower"
+    },
+    "ume_vs_two_tower": {
+     "diff": 0.020333,
+     "ci95": [
+      0.011,
+      0.029333
+     ],
+     "rel": 0.452,
+     "winner": "ume"
+    }
+   },
+   "sim_old": {
+    "ume_vs_popularity": {
+     "diff": -0.003724,
+     "ci95": [
+      -0.003836,
+      -0.003618
+     ],
+     "rel": -0.122,
+     "winner": "popularity"
+    },
+    "two_tower_vs_popularity": {
+     "diff": -0.008413,
+     "ci95": [
+      -0.008516,
+      -0.008311
+     ],
+     "rel": -0.275,
+     "winner": "popularity"
+    },
+    "ume_vs_two_tower": {
+     "diff": 0.00469,
+     "ci95": [
+      0.004589,
+      0.004801
+     ],
+     "rel": 0.212,
+     "winner": "ume"
+    }
+   },
+   "sim_final": {
+    "ume_vs_popularity": {
+     "diff": 0.021073,
+     "ci95": [
+      0.020696,
+      0.021444
+     ],
+     "rel": 0.871,
+     "winner": "ume"
+    },
+    "two_tower_vs_popularity": {
+     "diff": 0.004091,
+     "ci95": [
+      0.003716,
+      0.00447
+     ],
+     "rel": 0.169,
+     "winner": "two_tower"
+    },
+    "ume_vs_two_tower": {
+     "diff": 0.016982,
+     "ci95": [
+      0.016599,
+      0.017384
+     ],
+     "rel": 0.601,
+     "winner": "ume"
+    }
+   }
+  },
+  "operations": {
+   "old": {
+    "popularity": {
+     "ctr_per_impression": 0.05526,
+     "purchases_per_impression": 0.003055,
+     "click_customer_rate": 0.38382,
+     "clipped_impression_share": 0.0
+    },
+    "two_tower": {
+     "ctr_per_impression": 0.0412,
+     "purchases_per_impression": 0.002213,
+     "click_customer_rate": 0.3222,
+     "clipped_impression_share": 0.0
+    },
+    "ume": {
+     "ctr_per_impression": 0.04849,
+     "purchases_per_impression": 0.002682,
+     "click_customer_rate": 0.36241,
+     "clipped_impression_share": 0.0
+    },
+    "required_per_group_mde10": 2563,
+    "required_per_group_observed_ume_vs_popularity": 8009
+   },
+   "final": {
+    "popularity": {
+     "ctr_per_impression": 0.08279,
+     "purchases_per_impression": 0.002418,
+     "click_customer_rate": 0.5387,
+     "clipped_impression_share": 0.0352
+    },
+    "two_tower": {
+     "ctr_per_impression": 0.09531,
+     "purchases_per_impression": 0.002827,
+     "click_customer_rate": 0.58171,
+     "clipped_impression_share": 0.2945
+    },
+    "ume": {
+     "ctr_per_impression": 0.15185,
+     "purchases_per_impression": 0.004526,
+     "click_customer_rate": 0.7576,
+     "clipped_impression_share": 0.2663
+    },
+    "required_per_group_mde10": 1328,
+    "required_per_group_observed_ume_vs_popularity": 74
+   }
+  },
+  "agreement": {
+   "old": {
+    "ume_vs_popularity": false,
+    "two_tower_vs_popularity": false,
+    "ume_vs_two_tower": true
+   },
+   "final": {
+    "ume_vs_popularity": true,
+    "two_tower_vs_popularity": false,
+    "ume_vs_two_tower": true
+   }
+  }
+ }
+}

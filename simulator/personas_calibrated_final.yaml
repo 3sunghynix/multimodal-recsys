@@ -1,0 +1,998 @@
+version: 0.3
+status: calibrated_final_latent_preferences_retailrocket_behavior
+owner: 김광석
+created: '2026-10-29'
+provenance:
+  reference: msrs_project/processed/retailrocket/sim_stats.json
+  reference_received_as: user-provided screenshot; selected values transcribed
+  probabilities: proposed synthetic settings; not calibrated
+  names: 설계 방향 동의; 백엔드 계약과 선호 브랜드 선정 규칙 최종 확인 필요
+  reviewer_statistics: Amazon brand concentration statistics quoted from team review;
+    not independently recomputed
+retailrocket_reference:
+  usage: diagnostic reference only; not direct transition probabilities
+  session_gap_minutes: 30
+  event_share:
+    view: 0.9667
+    addtocart: 0.0252
+    transaction: 0.0081
+  visitor_ratios:
+    view_to_cart: 0.0245
+    view_to_buy: 0.008
+  event_count_ratios:
+    cart_per_view: 0.026
+    buy_per_cart: 0.3239
+  session_count: 1761675
+  session_events_quantiles:
+    q50: 1
+    q75: 1
+    q90: 2
+    q99: 9
+  session_cart_rate: 0.0249
+  session_buy_rate: 0.0081
+  repeat_buyer_rate: 0.2198
+  view_share_top1pct_items: 0.227
+pilot:
+  status: seven_persona_local_pilot
+  active_personas:
+  - trendsetter
+  - practical
+  - value_seeker
+  - brand_loyal
+  - impulse_buyer
+  - careful_explorer
+  - window_shopper
+  deferred_personas: []
+  planned_customers: 700
+  seed: 42
+  sessions_per_customer: 1
+  recommendations_per_session: 10
+  max_requests_per_second: 2
+  use_development_environment_only: true
+  write_events: false
+  on_missing_required_feature: block_affected_persona_and_report
+  customer_source: real_profiles
+  history_source: processed/{amazon_v2,hm}/events.parquet filtered to split=train
+  history_kind: synthetic preference-compatible history derived only from train catalog/interactions;
+    not an actual cross-source person
+  baseline_model_name: popularity
+  require_backend_user_creation: true
+  require_backend_idempotency_contract: true
+  require_backend_exposure_attribution_contract: true
+  on_ambiguous_post_before_idempotency: record_unknown_outcome_and_stop; do not automatically
+    retry
+  seed_history_in_experiment_metrics: false
+  event_sequence:
+  - view
+  - click
+  - add_to_cart
+  - purchase
+  log_only_displayed_items_as_view: true
+  carry_recommendation_attribution:
+  - experiment_id
+  - variant
+  - model_version_id
+  persist_run_metadata_separately: true
+behavior:
+  status: calibrated_retailrocket_conditional_rates; click base not estimable
+  click:
+    base_probability: 0.04
+    minimum_probability: 0.005
+    maximum_probability: 0.3
+    preference_strength: 2.0
+    preference_score_range:
+    - 0
+    - 1
+    formula: clip(base_probability * exp(preference_strength * (score - 0.5)), minimum_probability,
+      maximum_probability)
+  add_to_cart:
+    conditional_on: click_on_same_item_in_current_session
+    probability: 0.1
+  purchase:
+    conditional_on: add_to_cart_on_same_item_in_current_session
+    probability: 0.3
+  allow_multiple_item_actions: true
+  use_model_score_as_behavior_input: false
+  use_variant_as_behavior_input: false
+  use_model_name_as_behavior_input: false
+features:
+  brand_affinity:
+    definition: 1 if item belongs to the customer's fixed preferred-brand set; otherwise
+      0
+    setup: fix preferred category first; uniformly sample brands without replacement
+      from its train-only brand pool; persist choices before model assignment
+    selection_status: proposal_for_team_confirmation
+    min_train_items_per_brand_in_category: 3
+    preferred_brand_count_candidates:
+    - 1
+    - 2
+    - 3
+    preferred_brand_count_sampling: uniform, capped by available brands
+    use_popularity_weighted_brand_sampling: false
+    on_empty_brand_pool: skip_customer_and_report; do not silently switch category
+    initialization: sample initial purchased items from selected brands within the
+      train pool; keep separate from A/B events
+    stress_test_persona: brand_loyal
+    real_population_representativeness_claim: false
+  price_affinity:
+    definition: clip(1 - item.price / customer.budget, 0, 1)
+    setup: positive budget from the train-catalog price distribution within the preferred
+      category
+    budget_quantiles:
+    - 0.25
+    - 0.5
+    - 0.75
+    budget_sampling_weights:
+    - 0.3333333333
+    - 0.3333333333
+    - 0.3333333334
+    estimated_price_policy: use listed value but report price_source separately; no
+      claim of actual willingness to pay
+  popularity_affinity:
+    definition: percentile rank of recent train-event counts, separately within each
+      source catalog
+    group_by: source
+    count_rule: feedback>0 purchase rows from train only
+    window_days: 7
+    window_anchor: each source's own final train calendar day D
+    interval: D-6 days 00:00 inclusive to D+1 day 00:00 exclusive; consistent source
+      timestamp interpretation
+    include_zero_count_catalog_items: true
+    percentile_ties: average rank
+    degenerate_source_policy: all equal counts -> neutral 0.5; report degenerate source
+    history_end: fixed separately for amazon and hm before simulation; never current
+      wall-clock day
+    freeze_during_run: true
+    note: do not pool 2020 H&M and 2023 Amazon counts/dates; recent popularity is
+      not a measured fashion trend
+  novelty_affinity:
+    definition: 1 if both item and brand are absent from the customer's pre-experiment
+      history; otherwise 0
+    history_policy: initialize nonempty history from train; freeze preference-history
+      features during the pilot
+  familiarity_affinity:
+    definition: 1 if product category occurs in initial train-derived history; otherwise
+      0
+    limitation: familiarity proxy, not quality/durability
+  category_affinity:
+    definition: 1 if category equals fixed preferred category, otherwise 0
+  price_fit:
+    definition: exp(-|log(item.price / customer.reference_price)|)
+    reference: 'customer''s median purchase price (synthetic: preferred-category median)'
+personas:
+- id: trendsetter
+  name_ko: 트렌드세터
+  pilot_enabled: true
+  sampling_weight: 12
+  budget_quantile: 0.75
+  required_features:
+  - category_affinity
+  - familiarity_affinity
+  - popularity_affinity
+  - price_fit
+  - repurchase_affinity
+  preference_weights:
+    popularity_affinity: 0.407
+    familiarity_affinity: 0.0946
+    category_affinity: 0.0179
+    repurchase_affinity: 0.3912
+    price_fit: 0.0893
+  behavior_overrides:
+    click_base_probability: 0.06
+    cart_probability: 0.0298
+    purchase_probability: 0.2754
+    click_preference_strength: 9.18
+  category_sampling:
+    matching_terms:
+    - 원피스·세트 > 원피스
+    - 아우터
+    - 상의
+    matching_multiplier: 2
+  purpose: recent source-specific popularity proxy; not actual fashion trend
+  preference_calibration:
+    estimated: true
+    filled_with: null
+    coefficients:
+      popularity_affinity: 3.7361
+      familiarity_affinity: 0.8688
+      category_affinity: 0.1646
+      repurchase_affinity: 3.5924
+      brand_affinity: -0.7904
+      novelty_affinity: -1.7075
+      price_fit: 0.82
+      price_affinity: -0.1224
+    negative_coefficients:
+    - brand_affinity
+    - novelty_affinity
+    - price_affinity
+    rows: 89971
+    customers: 10881
+    used: false
+  preference_weights_by_source:
+    hm: &id005
+      popularity_affinity: 0.58
+      familiarity_affinity: 0.0717
+      category_affinity: 0.0101
+      repurchase_affinity: 0.3382
+    amazon: &id010
+      popularity_affinity: 0.4837
+      familiarity_affinity: 0.1582
+      category_affinity: 0.0591
+      brand_affinity: 0.0327
+      price_fit: 0.1786
+      price_affinity: 0.0877
+  behavior_calibration:
+    estimated: true
+    filled_with: null
+    view_pairs: 4308
+    cart_pairs: 163
+    shrinkage_pseudo_counts:
+      cart_probability: 1000
+      purchase_probability: 100
+    click_base_probability: 'unchanged (not estimable: no impression log)'
+  sampling_weight_calibration:
+    estimated: false
+- id: practical
+  name_ko: 실용주의자
+  pilot_enabled: true
+  sampling_weight: 18
+  budget_quantile: 0.5
+  required_features:
+  - category_affinity
+  - familiarity_affinity
+  - popularity_affinity
+  - price_fit
+  - repurchase_affinity
+  preference_weights:
+    popularity_affinity: 0.3788
+    familiarity_affinity: 0.1171
+    category_affinity: 0.0251
+    repurchase_affinity: 0.3887
+    price_fit: 0.0903
+  behavior_overrides:
+    click_base_probability: 0.04
+    cart_probability: 0.0539
+    purchase_probability: 0.4115
+    click_preference_strength: 9.35
+  category_sampling:
+    matching_terms:
+    - 상의 > 티셔츠
+    - 하의 > 청바지
+    - 이너웨어 > 속옷
+    - 이너웨어 > 양말·스타킹
+    matching_multiplier: 3
+  purpose: familiar category proxy; no measured durability or quality
+  preference_calibration:
+    estimated: true
+    filled_with: null
+    coefficients:
+      popularity_affinity: 3.5418
+      familiarity_affinity: 1.0952
+      category_affinity: 0.2343
+      repurchase_affinity: 3.6345
+      brand_affinity: -0.829
+      novelty_affinity: -2.181
+      price_fit: 0.8442
+      price_affinity: -0.1835
+    negative_coefficients:
+    - brand_affinity
+    - novelty_affinity
+    - price_affinity
+    rows: 171153
+    customers: 25478
+    used: false
+  preference_weights_by_source:
+    hm: &id006
+      popularity_affinity: 0.4563
+      familiarity_affinity: 0.0695
+      category_affinity: 0.0347
+      repurchase_affinity: 0.3919
+      price_fit: 0.0476
+    amazon: &id011
+      popularity_affinity: 0.5065
+      familiarity_affinity: 0.2425
+      category_affinity: 0.0509
+      price_fit: 0.169
+      price_affinity: 0.0311
+  behavior_calibration:
+    estimated: true
+    filled_with: null
+    view_pairs: 470
+    cart_pairs: 59
+    shrinkage_pseudo_counts:
+      cart_probability: 1000
+      purchase_probability: 100
+    click_base_probability: 'unchanged (not estimable: no impression log)'
+  sampling_weight_calibration:
+    estimated: false
+- id: value_seeker
+  name_ko: 가성비추구
+  pilot_enabled: true
+  sampling_weight: 18
+  budget_quantile: 0.25
+  required_features:
+  - category_affinity
+  - familiarity_affinity
+  - popularity_affinity
+  - price_affinity
+  - price_fit
+  - repurchase_affinity
+  preference_weights:
+    popularity_affinity: 0.4012
+    familiarity_affinity: 0.0884
+    category_affinity: 0.0123
+    repurchase_affinity: 0.3946
+    price_fit: 0.0718
+    price_affinity: 0.0317
+  behavior_overrides:
+    click_base_probability: 0.04
+    cart_probability: 0.0881
+    purchase_probability: 0.6338
+    click_preference_strength: 8.8
+  category_sampling:
+    matching_terms: []
+    matching_multiplier: 1
+  purpose: price/budget proxy; no measured product quality
+  preference_calibration:
+    estimated: true
+    filled_with: null
+    coefficients:
+      popularity_affinity: 3.5294
+      familiarity_affinity: 0.7778
+      category_affinity: 0.1081
+      repurchase_affinity: 3.4714
+      brand_affinity: -0.6583
+      novelty_affinity: -2.1753
+      price_fit: 0.6317
+      price_affinity: 0.2792
+    negative_coefficients:
+    - brand_affinity
+    - novelty_affinity
+    rows: 107964
+    customers: 15816
+    used: false
+  preference_weights_by_source:
+    hm: &id008
+      popularity_affinity: 0.4751
+      familiarity_affinity: 0.0707
+      category_affinity: 0.0124
+      repurchase_affinity: 0.402
+      price_fit: 0.0395
+      price_affinity: 0.0003
+    amazon: &id012
+      popularity_affinity: 0.5216
+      familiarity_affinity: 0.1639
+      category_affinity: 0.0371
+      brand_affinity: 0.0337
+      price_fit: 0.1563
+      price_affinity: 0.0874
+  behavior_calibration:
+    estimated: false
+    filled_with: retailrocket_buyers_mean
+    view_pairs: 12297
+    cart_pairs: 1207
+    shrinkage_pseudo_counts: null
+    click_base_probability: 'unchanged (not estimable: no impression log)'
+  sampling_weight_calibration:
+    estimated: false
+- id: brand_loyal
+  name_ko: 브랜드충성
+  pilot_enabled: true
+  sampling_weight: 12
+  budget_quantile: 0.75
+  required_features:
+  - brand_affinity
+  - familiarity_affinity
+  - popularity_affinity
+  - price_affinity
+  - price_fit
+  preference_weights:
+    popularity_affinity: 0.456
+    familiarity_affinity: 0.2411
+    brand_affinity: 0.057
+    price_fit: 0.1091
+    price_affinity: 0.1368
+  behavior_overrides:
+    click_base_probability: 0.05
+    cart_probability: 0.0881
+    purchase_probability: 0.6338
+    click_preference_strength: 5.32
+  category_sampling:
+    matching_terms: []
+    matching_multiplier: 1
+  purpose: strong-brand stress test
+  preference_calibration:
+    estimated: true
+    filled_with: null
+    coefficients:
+      popularity_affinity: 2.4275
+      familiarity_affinity: 1.2834
+      category_affinity: -0.2216
+      repurchase_affinity: -0.6854
+      brand_affinity: 0.3036
+      novelty_affinity: -2.1427
+      price_fit: 0.5805
+      price_affinity: 0.7282
+    negative_coefficients:
+    - category_affinity
+    - repurchase_affinity
+    - novelty_affinity
+    rows: 4295
+    customers: 512
+    used: false
+  preference_weights_by_source:
+    hm: &id001
+      popularity_affinity: 0.4734
+      familiarity_affinity: 0.0597
+      category_affinity: 0.0306
+      repurchase_affinity: 0.399
+      price_fit: 0.0373
+    amazon: &id013
+      popularity_affinity: 0.456
+      familiarity_affinity: 0.2411
+      brand_affinity: 0.057
+      price_fit: 0.1091
+      price_affinity: 0.1368
+  behavior_calibration:
+    estimated: false
+    filled_with: retailrocket_buyers_mean
+    view_pairs: 12297
+    cart_pairs: 1207
+    shrinkage_pseudo_counts: null
+    click_base_probability: 'unchanged (not estimable: no impression log)'
+  sampling_weight_calibration:
+    estimated: false
+- id: impulse_buyer
+  name_ko: 충동구매
+  pilot_enabled: true
+  sampling_weight: 8
+  budget_quantile: 0.9
+  required_features:
+  - category_affinity
+  - familiarity_affinity
+  - popularity_affinity
+  - price_fit
+  - repurchase_affinity
+  preference_weights:
+    popularity_affinity: 0.3909
+    familiarity_affinity: 0.0977
+    category_affinity: 0.0253
+    repurchase_affinity: 0.4056
+    price_fit: 0.0805
+  behavior_overrides:
+    click_base_probability: 0.08
+    cart_probability: 0.0463
+    purchase_probability: 0.5109
+    click_preference_strength: 9.24
+  category_sampling:
+    matching_terms:
+    - 가방·지갑
+    - 액세서리
+    - 상의
+    matching_multiplier: 3
+  purpose: higher immediate synthetic conversion
+  preference_calibration:
+    estimated: false
+    filled_with: overall_fit
+    coefficients: &id002
+      popularity_affinity: 3.6136
+      familiarity_affinity: 0.9033
+      category_affinity: 0.2337
+      repurchase_affinity: 3.749
+      brand_affinity: -0.7609
+      novelty_affinity: -2.155
+      price_fit: 0.7442
+      price_affinity: -0.0998
+    negative_coefficients: &id003
+    - brand_affinity
+    - novelty_affinity
+    - price_affinity
+    rows: 535245
+    customers: null
+    used: false
+  preference_weights_by_source:
+    hm: *id001
+    amazon: &id004
+      popularity_affinity: 0.5205
+      familiarity_affinity: 0.2028
+      category_affinity: 0.0515
+      price_fit: 0.1621
+      price_affinity: 0.0631
+  behavior_calibration:
+    estimated: true
+    filled_with: null
+    view_pairs: 1099
+    cart_pairs: 77
+    shrinkage_pseudo_counts:
+      cart_probability: 1000
+      purchase_probability: 100
+    click_base_probability: 'unchanged (not estimable: no impression log)'
+  sampling_weight_calibration:
+    estimated: false
+- id: careful_explorer
+  name_ko: 신중탐색
+  pilot_enabled: true
+  sampling_weight: 17
+  budget_quantile: 0.5
+  required_features:
+  - category_affinity
+  - familiarity_affinity
+  - popularity_affinity
+  - price_fit
+  - repurchase_affinity
+  preference_weights:
+    popularity_affinity: 0.4142
+    familiarity_affinity: 0.0808
+    category_affinity: 0.014
+    repurchase_affinity: 0.4321
+    price_fit: 0.0589
+  behavior_overrides:
+    click_base_probability: 0.05
+    cart_probability: 0.0475
+    purchase_probability: 0.359
+    click_preference_strength: 8.9
+  category_sampling:
+    matching_terms: []
+    matching_multiplier: 1
+  purpose: lower immediate conversion; no cross-session deliberation claim
+  preference_calibration:
+    estimated: true
+    filled_with: null
+    coefficients:
+      popularity_affinity: 3.6852
+      familiarity_affinity: 0.7191
+      category_affinity: 0.1244
+      repurchase_affinity: 3.8447
+      brand_affinity: -0.7158
+      novelty_affinity: -2.0809
+      price_fit: 0.5237
+      price_affinity: -0.214
+    negative_coefficients:
+    - brand_affinity
+    - novelty_affinity
+    - price_affinity
+    rows: 161862
+    customers: 20763
+    used: false
+  preference_weights_by_source:
+    hm: &id007
+      popularity_affinity: 0.5041
+      familiarity_affinity: 0.0455
+      category_affinity: 0.0367
+      repurchase_affinity: 0.409
+      price_fit: 0.0047
+    amazon: &id009
+      popularity_affinity: 0.5958
+      familiarity_affinity: 0.1946
+      price_fit: 0.1391
+      price_affinity: 0.0705
+  behavior_calibration:
+    estimated: true
+    filled_with: null
+    view_pairs: 815
+    cart_pairs: 60
+    shrinkage_pseudo_counts:
+      cart_probability: 1000
+      purchase_probability: 100
+    click_base_probability: 'unchanged (not estimable: no impression log)'
+  sampling_weight_calibration:
+    estimated: false
+- id: window_shopper
+  name_ko: 눈팅형
+  pilot_enabled: true
+  sampling_weight: 15
+  budget_quantile: 0.5
+  initial_history:
+    size_choices:
+    - 0
+    - 1
+    - 2
+    weights:
+    - 0.5
+    - 0.25
+    - 0.25
+  required_features:
+  - category_affinity
+  - familiarity_affinity
+  - popularity_affinity
+  - price_fit
+  - repurchase_affinity
+  preference_weights:
+    popularity_affinity: 0.3909
+    familiarity_affinity: 0.0977
+    category_affinity: 0.0253
+    repurchase_affinity: 0.4056
+    price_fit: 0.0805
+  behavior_overrides:
+    click_base_probability: 0.02
+    cart_probability: 0.0467
+    purchase_probability: 0.4936
+    click_preference_strength: 9.24
+  category_sampling:
+    matching_terms:
+    - 상의
+    matching_multiplier: 1
+  purpose: low engagement; purchases remain possible
+  preference_calibration:
+    estimated: false
+    filled_with: overall_fit
+    coefficients: *id002
+    negative_coefficients: *id003
+    rows: 535245
+    customers: null
+    used: false
+  preference_weights_by_source:
+    hm: *id001
+    amazon: *id004
+  behavior_calibration:
+    estimated: true
+    filled_with: null
+    view_pairs: 25029
+    cart_pairs: 1402
+    shrinkage_pseudo_counts:
+      cart_probability: 1000
+      purchase_probability: 100
+    click_base_probability: 'unchanged (not estimable: no impression log)'
+  sampling_weight_calibration:
+    estimated: false
+session_probability_sanity_check:
+  status: hypothetical neutral score; not observed simulation output
+  assumptions: 10 independent displayed items, score=0.5, fixed click/cart/purchase
+    probabilities
+  any_cart_formula: 1 - (1 - 0.04 * 0.10)^10
+  any_purchase_formula: 1 - (1 - 0.04 * 0.10 * 0.30)^10
+  calibration_claim: false
+backend_contract:
+  status: pending Hyungwoo PR and agreement; no assumption that planned fields work
+    today
+  create_user_planned: POST /users {source, persona, source_user_id}
+  assignment_owner: server GET /recommend/{user_id}; fixed by customer and experiment
+    hash
+  currently_available_attribution:
+  - model_version_id
+  - experiment_id
+  - variant
+  planned_attribution:
+  - request_id
+  - impression_id or agreed equivalent
+  event_deduplication_proposal: client-generated event UUID, persisted once per logical
+    event and reused on retries; server unique key/upsert required
+  event_type_specific_uniqueness: true
+  send_unsupported_fields: false
+  server_created_at: receipt time only; do not send unsupported simulated timestamps
+  logical_time_storage: separate local run log until server contract supports it
+  feedback_and_split_storage: parquet only, not current DB
+  price_storage: DB
+  price_source_storage: parquet metadata until backend column is available
+reporting:
+  primary_comparison: models within the same persona, relative to the popularity baseline
+  compare_raw_ctr_across_personas_as_model_quality: false
+  relative_uplift_formula: (model_metric - popularity_metric) / popularity_metric
+  on_zero_baseline_metric: relative uplift undefined; report counts and absolute difference
+  show_absolute_percentage_point_difference: true
+  lock_baseline_model_version_and_run_settings: true
+  combined_summary: secondary only, with a fixed declared persona mixture
+  interpret_brand_loyal_as_stress_test: true
+  distinguish_simulation_from_real_user_results: true
+  report_by_persona_and_variant: true
+  report_customer_counts_and_denominators: true
+  report_estimated_price_share: true
+  report_source_exposure_share: true
+  report_disabled_personas: true
+  report_empty_recommendation_responses: true
+  keep_offline_fixed_split_evaluation_separate: true
+  persona_version: 0.3; historical IDs remain historical and must not be relabelled
+calibration:
+  seed: 42
+  fit_customers_per_source: 5000
+  negatives: 50
+  by_source:
+    hm:
+      overall:
+        weights: *id001
+        coefficients:
+          popularity_affinity: 4.7459
+          familiarity_affinity: 0.5987
+          category_affinity: 0.3066
+          repurchase_affinity: 4.0006
+          brand_affinity: 0.0
+          novelty_affinity: 0.0
+          price_fit: 0.3743
+          price_affinity: -0.8603
+        negative_coefficients:
+        - price_affinity
+        constant_features:
+        - brand_affinity
+        - novelty_affinity
+        rows: 266927
+      personas:
+        trendsetter:
+          weights: *id005
+          coefficients:
+            popularity_affinity: 5.5152
+            familiarity_affinity: 0.6817
+            category_affinity: 0.0964
+            repurchase_affinity: 3.2164
+            brand_affinity: 0.0
+            novelty_affinity: 0.0
+            price_fit: -0.0638
+            price_affinity: -1.4526
+          negative_coefficients:
+          - price_fit
+          - price_affinity
+          constant_features:
+          - brand_affinity
+          - novelty_affinity
+          rows: 48562
+        practical:
+          weights: *id006
+          coefficients:
+            popularity_affinity: 4.6367
+            familiarity_affinity: 0.7067
+            category_affinity: 0.3526
+            repurchase_affinity: 3.9821
+            brand_affinity: 0.0
+            novelty_affinity: 0.0
+            price_fit: 0.4841
+            price_affinity: -0.8212
+          negative_coefficients:
+          - price_affinity
+          constant_features:
+          - brand_affinity
+          - novelty_affinity
+          rows: 88831
+        careful_explorer:
+          weights: *id007
+          coefficients:
+            popularity_affinity: 4.828
+            familiarity_affinity: 0.4355
+            category_affinity: 0.3518
+            repurchase_affinity: 3.9172
+            brand_affinity: 0.0
+            novelty_affinity: 0.0
+            price_fit: 0.0447
+            price_affinity: -1.202
+          negative_coefficients:
+          - price_affinity
+          constant_features:
+          - brand_affinity
+          - novelty_affinity
+          rows: 73713
+        value_seeker:
+          weights: *id008
+          coefficients:
+            popularity_affinity: 4.3014
+            familiarity_affinity: 0.6404
+            category_affinity: 0.1126
+            repurchase_affinity: 3.6403
+            brand_affinity: 0.0
+            novelty_affinity: 0.0
+            price_fit: 0.3577
+            price_affinity: 0.0026
+          negative_coefficients: []
+          constant_features:
+          - brand_affinity
+          - novelty_affinity
+          rows: 55821
+    amazon:
+      overall:
+        weights: *id004
+        coefficients:
+          popularity_affinity: 2.9666
+          familiarity_affinity: 1.1558
+          category_affinity: 0.2935
+          repurchase_affinity: -0.423
+          brand_affinity: -0.0127
+          novelty_affinity: -1.758
+          price_fit: 0.9237
+          price_affinity: 0.3596
+        negative_coefficients:
+        - repurchase_affinity
+        - brand_affinity
+        - novelty_affinity
+        constant_features: []
+        rows: 268318
+      personas:
+        careful_explorer:
+          weights: *id009
+          coefficients:
+            popularity_affinity: 3.0744
+            familiarity_affinity: 1.0039
+            category_affinity: -0.1347
+            repurchase_affinity: -0.0529
+            brand_affinity: -0.5104
+            novelty_affinity: -2.0867
+            price_fit: 0.7174
+            price_affinity: 0.3639
+          negative_coefficients:
+          - category_affinity
+          - repurchase_affinity
+          - brand_affinity
+          - novelty_affinity
+          constant_features: []
+          rows: 88149
+        trendsetter:
+          weights: *id010
+          coefficients:
+            popularity_affinity: 2.9544
+            familiarity_affinity: 0.9664
+            category_affinity: 0.3609
+            repurchase_affinity: -0.1232
+            brand_affinity: 0.1997
+            novelty_affinity: -1.3757
+            price_fit: 1.0907
+            price_affinity: 0.5357
+          negative_coefficients:
+          - repurchase_affinity
+          - novelty_affinity
+          constant_features: []
+          rows: 41409
+        practical:
+          weights: *id011
+          coefficients:
+            popularity_affinity: 2.892
+            familiarity_affinity: 1.3847
+            category_affinity: 0.2904
+            repurchase_affinity: -0.7037
+            brand_affinity: -0.0955
+            novelty_affinity: -1.8134
+            price_fit: 0.9649
+            price_affinity: 0.1776
+          negative_coefficients:
+          - repurchase_affinity
+          - brand_affinity
+          - novelty_affinity
+          constant_features: []
+          rows: 82322
+        value_seeker:
+          weights: *id012
+          coefficients:
+            popularity_affinity: 2.9825
+            familiarity_affinity: 0.9371
+            category_affinity: 0.2123
+            repurchase_affinity: -0.4989
+            brand_affinity: 0.1925
+            novelty_affinity: -1.7034
+            price_fit: 0.8935
+            price_affinity: 0.4997
+          negative_coefficients:
+          - repurchase_affinity
+          - novelty_affinity
+          constant_features: []
+          rows: 52143
+        brand_loyal:
+          weights: *id013
+          coefficients:
+            popularity_affinity: 2.4275
+            familiarity_affinity: 1.2834
+            category_affinity: -0.2216
+            repurchase_affinity: -0.6854
+            brand_affinity: 0.3036
+            novelty_affinity: -2.1427
+            price_fit: 0.5805
+            price_affinity: 0.7282
+          negative_coefficients:
+          - category_affinity
+          - repurchase_affinity
+          - novelty_affinity
+          constant_features: []
+          rows: 4295
+  plan: docs/project/시뮬레이터_보정계획.md
+  stage: 1 — preference weights from H&M · Amazon P1 purchases; behavior and shares
+    unchanged
+  assigned_share_hm_amazon:
+    hm:
+      practical: 0.3506
+      careful_explorer: 0.2583
+      value_seeker: 0.2218
+      trendsetter: 0.1693
+    amazon:
+      careful_explorer: 0.3663
+      practical: 0.3342
+      value_seeker: 0.1931
+      trendsetter: 0.0755
+      brand_loyal: 0.0309
+  preference_strength:
+    rule: sum of positive logistic coefficients per persona (score unit = log-odds
+      S)
+    exploratory: true
+    reason: chosen after stage-1 distribution check (시뮬레이터_보정결과.md 4절)
+    values:
+      trendsetter: 9.18
+      practical: 9.35
+      value_seeker: 8.8
+      brand_loyal: 5.32
+      impulse_buyer: 9.24
+      careful_explorer: 8.9
+      window_shopper: 9.24
+  stage2_behavior:
+    source: RetailRocket events.csv (Kaggle, CC-BY-NC-SA-4.0)
+    assign_end: '2015-07-11'
+    estimate_end: '2015-08-11'
+    same_period: false
+    rule: 시뮬레이터_보정계획.md 4-2
+    retailrocket_assigned_share:
+      unassigned: 0.5328
+      trendsetter: 0.2279
+      window_shopper: 0.1981
+      impulse_buyer: 0.0297
+      careful_explorer: 0.0065
+      practical: 0.005
+    sessions:
+      careful_explorer:
+        views_per_session_mean: 2.796
+        views_per_session_median: 1.0
+        sessions_per_visitor_mean: 3.543
+        revisit_gap_hours_median: 5.71
+      impulse_buyer:
+        views_per_session_mean: 2.745
+        views_per_session_median: 1.0
+        sessions_per_visitor_mean: 2.802
+        revisit_gap_hours_median: 10.87
+      practical:
+        views_per_session_mean: 2.65
+        views_per_session_median: 1.0
+        sessions_per_visitor_mean: 3.5
+        revisit_gap_hours_median: 14.09
+      trendsetter:
+        views_per_session_mean: 1.584
+        views_per_session_median: 1.0
+        sessions_per_visitor_mean: 2.351
+        revisit_gap_hours_median: 22.78
+      unassigned:
+        views_per_session_mean: 1.493
+        views_per_session_median: 1.0
+        sessions_per_visitor_mean: 1.632
+        revisit_gap_hours_median: 28.3
+      window_shopper:
+        views_per_session_mean: 3.054
+        views_per_session_median: 1.0
+        sessions_per_visitor_mean: 3.468
+        revisit_gap_hours_median: 16.09
+  structure:
+    decision: 시뮬레이터_보정결과.md 9절 제안 1 — 선호는 잠재 클래스, 행동량은 페르소나 (2026-12-07)
+    preference: 'latent class logit per source K={''hm'': 1, ''amazon'': 1} (1-SE
+      rule on customer P2 log loss; changed from plain minimum after review B)'
+    behavior: persona behavior_overrides from RetailRocket (A1 assign / A2 estimate)
+    persona_shares: 'not estimable; existing sampling_weight kept (estimated: false)'
+    independence_assumption: preference class sampled independently of persona
+preference_classes:
+- id: hm_class_0
+  source: hm
+  share: 1.0
+  weights:
+    popularity_affinity: 0.4808
+    familiarity_affinity: 0.0637
+    category_affinity: 0.0392
+    repurchase_affinity: 0.3859
+    price_fit: 0.0304
+  strength: 9.847
+  coefficients:
+    popularity_affinity: 4.735
+    familiarity_affinity: 0.627
+    category_affinity: 0.386
+    repurchase_affinity: 3.8
+    brand_affinity: -2.046
+    novelty_affinity: 0.0
+    price_fit: 0.299
+    price_affinity: -0.726
+- id: amazon_class_0
+  source: amazon
+  share: 1.0
+  weights:
+    popularity_affinity: 0.5307
+    familiarity_affinity: 0.2062
+    category_affinity: 0.0378
+    brand_affinity: 0.0255
+    price_fit: 0.1434
+    price_affinity: 0.0564
+  strength: 5.656
+  coefficients:
+    popularity_affinity: 3.002
+    familiarity_affinity: 1.166
+    category_affinity: 0.214
+    repurchase_affinity: -0.541
+    brand_affinity: 0.144
+    novelty_affinity: -1.712
+    price_fit: 0.811
+    price_affinity: 0.319
