@@ -129,3 +129,26 @@ def test_min_rel_demotes_not_removes(client):
     r = client.post("/search", data={"q": "dress", "k": 45, "min_rel": 0.95}).json()["items"]
     src = [i["source"] for i in r]
     assert len(r) == 45 and src[:40] == ["amazon"] * 40 and src[40:] == ["hm"] * 5
+
+
+def test_faiss_index_matches_exact(client, monkeypatch):
+    """SEARCH_INDEX가 FAISS면 필터 없는 질의는 FAISS 색인으로 — flat 색인은 정확 방식과 같은 결과 (services/ann.py)."""
+    ann = pytest.importorskip("app.services.ann")
+    if not ann.available():
+        pytest.skip("faiss-cpu 미설치")
+    cases = [{"q": "dress", "k": 10}, {"q": "jeans", "k": 8, "merge": "per_source_z"},
+             {"q": "shoes", "k": 10, "min_rel": 0}]
+    exact = [client.post("/search", data=c).json() for c in cases]
+    monkeypatch.setattr(ann, "MIN_TRAIN", 0)
+    monkeypatch.setattr(settings, "search_index", "flat")
+    from app.services.catalog_index import get_index
+    s = next(client.app.dependency_overrides[app_db.get_db]())
+    ann.get(get_index(s), "flat", wait=True)
+    s.close()
+    for c, e in zip(cases, exact):
+        body = client.post("/search", data=c).json()
+        assert body["index"] == "faiss-flat" and e["index"] == "exact"
+        assert {i["id"] for i in body["items"]} == {i["id"] for i in e["items"]}
+        assert sorted(round(i["score"], 3) for i in body["items"]) == sorted(round(i["score"], 3) for i in e["items"])
+    # 필터가 있으면 정확 방식
+    assert client.post("/search", data={"q": "dress", "k": 5, "source": "hm"}).json()["index"] == "exact"

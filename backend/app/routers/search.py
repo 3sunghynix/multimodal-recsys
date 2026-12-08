@@ -25,7 +25,7 @@ from ..config import settings
 from ..db import get_db
 from ..models import Brand, Item
 from ..schemas import ItemOut, SearchHit, SearchOut, SearchResultOut
-from ..services import search_core
+from ..services import ann, search_core
 from ..services.badges import badges_for
 from ..services.catalog_index import get_index
 from ..services.query_parser import (
@@ -164,20 +164,28 @@ async def search(
         if allowed is not None:
             keep &= np.isin(ix.ids, np.fromiter(allowed, dtype=np.int64, count=len(allowed)))
     hits = []
-    if keep.any():
+    index_used = "exact"
+    a = (ann.get(ix, settings.search_index) if settings.search_index != "exact" and keep.all() and merge != "global"
+         else None)                                     # FAISS 색인 (필터 · global 결합 · 색인 생성 중이면 정확 방식)
+    if a is not None and len(ix):
+        rows, sc = a.search({m: queries[m] for m in weights}, weights, k, merge, min_rel or None)
+        ids, row_scores = ix.ids[rows].tolist(), sc.tolist()
+        index_used = f"faiss-{settings.search_index}"
+    elif keep.any():
         # 필터가 없으면 색인 행렬을 그대로 쓴다 (복사하면 상품 10만 × 256 × 3개 ≈ 330MB, 약 20ms)
         sel = slice(None) if keep.all() else np.flatnonzero(keep)
         item_mats = {"text": ix.text[sel], "text_image": ix.image[sel], "image": ix.image[sel]}
         top, scores = search_core.search({m: queries[m] for m in weights}, {m: item_mats[m] for m in weights},
                                          weights, ix.sources[sel], k, merge, min_rel or None)
-        ids = ix.ids[sel][top[0]].tolist()
+        ids, row_scores = ix.ids[sel][top[0]].tolist(), scores[0].tolist()
+    if index_used != "exact" or keep.any():
         # Brand LEFT JOIN 으로 brand_name 을 함께 가져온다 (프론트가 "BRAND #10" 대신 실제 이름을 쓴다).
         rows = db.execute(select(Item, Brand.name).outerjoin(Brand, Item.brand_id == Brand.id)
                           .where(Item.id.in_(ids))).all()
         by_id = {item.id: (item, brand_name) for item, brand_name in rows}
         badges = badges_for(db, list(by_id))
         hits = []
-        for i, s in zip(ids, scores[0]):
+        for i, s in zip(ids, row_scores):
             if i not in by_id:
                 continue
             item, brand_name = by_id[i]
@@ -192,7 +200,7 @@ async def search(
     latency_ms = round((time.perf_counter() - t_start) * 1000, 3)
     return SearchOut(
         search_type=search_type, results=results, latency_ms=latency_ms, total_count=len(results),
-        query=q, query_en=query_en, untranslated=untranslated, weights=weights, merge=merge, items=hits,
+        query=q, query_en=query_en, untranslated=untranslated, weights=weights, merge=merge, index=index_used, items=hits,
         parsed_query=parsed if parsed and has_filters(parsed) else None,
     )
 
