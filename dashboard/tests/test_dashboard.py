@@ -98,11 +98,14 @@ def test_parquet_inventory_reads_metadata_only(tmp_path):
     assert parquet_inventory(tmp_path) == [{"파일": "items.parquet", "행 수": 2, "열 수": 1}]
 
 
-def app(monkeypatch, tmp_path):
+def app(monkeypatch, tmp_path, api="http://127.0.0.1:9"):
     monkeypatch.setenv("OFFLINE_RESULTS_DIR", str(tmp_path / "empty_results"))
     monkeypatch.setenv("SIM_RUNS_DIR", str(tmp_path / "runs"))
     monkeypatch.setenv("DEV_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("SEARCH_EVAL_PATH", str(tmp_path / "search_eval.json"))
+    # compose의 dashboard 컨테이너는 API_BASE_URL=http://api:8000 이라, 서버가 떠 있으면 실제 지표가 그려져
+    # "미연결이면 수치 없음" 검사가 서버 상태에 따라 갈린다. 기본은 쓰지 않는 주소로 고정 (서버 응답이 필요한 테스트는 직접 바꾼다).
+    monkeypatch.setenv("API_BASE_URL", api)
     return AppTest.from_file(str(ROOT / "app.py"), default_timeout=15).run()
 
 
@@ -504,9 +507,8 @@ def test_monitoring_page_shows_versions_comparison_and_guarded_swap(monkeypatch,
         if request.full_url.endswith("/activate"): return Resp({**MODELS[1], "status": "active"})
         raise OSError("unexpected")
 
-    monkeypatch.setenv("API_BASE_URL", "http://127.0.0.1:8000")
     with patch("dashboard.data.urlopen", side_effect=fake):
-        at = app(monkeypatch, tmp_path)
+        at = app(monkeypatch, tmp_path, api="http://127.0.0.1:8000")
         at.radio(key="page").set_value("모니터링 페이지").run()
         assert not at.exception
         assert any("운영 중: 3 · ume v1" in c.value for c in at.caption)
