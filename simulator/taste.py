@@ -150,11 +150,33 @@ class TasteSpace:
                 "dim": int(self.matrix.shape[1]), "settings": self.settings, "impression_coverage": coverage, **stats}
 
 
+# 리뷰 반영 (#104): 보정본 yaml 에 taste_model 섹션이 없어도 --taste-embeddings 가 돌아가도록 기본값 제공.
+# personas.yaml v0.3 의 taste_model 과 **같은 값**. 보정본에 명시하지 않으면 이 값이 쓰이며 경고가 1 회 출력된다.
+DEFAULT_TASTE_MODEL = {
+    "status": "synthetic_uncalibrated_proposal",
+    "default_taste_share": 0.3,
+    "noise_share": 0.15,
+    "idiosyncrasy": 0.5,
+    "reference_items": 2048,
+    "sigma_floor": 0.001,
+}
+
+
 def load_taste(directory, config: dict, seed: int) -> TasteSpace | None:
-    """--taste-embeddings 가 없으면 None (기존 규칙 점수만 — 조건 (a))."""
+    """--taste-embeddings 가 없으면 None (기존 규칙 점수만 — 조건 (a)).
+
+    config 에 `taste_model` 이 없으면 DEFAULT_TASTE_MODEL 을 쓴다 (리뷰 반영 — 보정본 yaml
+    호환성). 페르소나별 `taste_share` 도 없으면 default_taste_share 로 떨어진다.
+    """
     if directory is None:
         return None
     settings = config.get("taste_model")
     if not settings:
-        raise ValueError("personas.yaml 에 taste_model 설정이 없습니다")
+        import warnings
+        warnings.warn(
+            "config 에 taste_model 설정이 없어 기본값(synthetic_uncalibrated_proposal)을 씁니다. "
+            "보정본 yaml 에 taste_model 섹션을 명시하는 게 권장됩니다.",
+            UserWarning, stacklevel=2,
+        )
+        settings = dict(DEFAULT_TASTE_MODEL)
     return TasteSpace.load(directory, settings, seed)

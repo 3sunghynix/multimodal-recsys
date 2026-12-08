@@ -121,6 +121,25 @@ def test_load_requires_encoder_provenance(tmp_path):
         load_taste(_write_dir(tmp_path / "t", ["a:0", "a:1"], info={}), CONFIG, 42)
 
 
+def test_load_falls_back_to_default_when_taste_model_missing(tmp_path):
+    """PR #104 리뷰: 보정본 yaml 에 taste_model 섹션이 없어도 기본값으로 동작 (경고 1 회)."""
+    config_no_taste = {k: v for k, v in CONFIG.items() if k != "taste_model"}
+    directory = _write_dir(tmp_path / "t", ["a:0", "a:1"])
+    with pytest.warns(UserWarning, match="taste_model 설정이 없어"):
+        space = load_taste(directory, config_no_taste, 42)
+    # 기본값으로 로드 성공 — 추후 호출 그대로 돌아감
+    assert space is not None and space.settings["default_taste_share"] == 0.3
+
+
+def test_calibrated_final_yaml_has_taste_model():
+    """PR #104 리뷰 반영 확인: 보정본에도 taste_model 섹션이 있다 (명시적)."""
+    cal_cfg = load_config(Path(__file__).resolve().parents[1] / "personas_calibrated_final.yaml")
+    assert "taste_model" in cal_cfg
+    assert cal_cfg["taste_model"]["noise_share"] + max(
+        p.get("taste_share", cal_cfg["taste_model"]["default_taste_share"]) for p in cal_cfg["personas"]
+    ) <= 1 + 1e-9
+
+
 # ---- PersonaBehavior 연결 (test_persona_behavior 와 같은 작은 카탈로그) ----
 @pytest.fixture
 def catalog(tmp_path):
