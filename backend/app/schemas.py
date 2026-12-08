@@ -61,6 +61,7 @@ class SearchOut(BaseModel):
     untranslated: list[str]           # 사전에 없어 번역하지 못한 한국어 단어 (화면 안내용)
     weights: dict[str, float]         # text (MiniLM → 상품 텍스트) · text_image (Marqo 텍스트 → 상품 이미지) · image (업로드 이미지)
     merge: str
+    index: str = "exact"              # 실제로 쓴 검색 색인: exact (전체 점수) · faiss-hnsw · faiss-ivfpq
     items: list[SearchHit]            # 프론트가 쓰는 전체 상품 상세 (brand/image_path 등)
     # 보너스 1 — Query Understanding: 질의에서 자동 추출한 가격 · 색상 · 카테고리 (services/query_parser.py).
     # 추출이 있으면 해당 상품만 사전 필터링됨. 프론트는 'labels' 로 안내 ("가격 10만원 이하 · 색 검정 · 종류 니트").

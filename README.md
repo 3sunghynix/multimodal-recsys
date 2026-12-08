@@ -13,9 +13,55 @@
 | 추천 (오프라인) | 서비스 모델(UME + 인기 + 브랜드)이 인기 추천 대비 H&M MAP@12 **2.7배**, Amazon Recall@12 +46% · 브랜드 일치도 0.2% → 10.7% | [오프라인결과.md](docs/project/오프라인결과.md) |
 | 추천 (서비스 로그 재평가) | 인기 가중치 γ 2 → 1, Amazon 산 상품 제외(MAP +22 ~ 24%), H&M 최근성 λ = 0.9(MAP +7% · +4%). 같은 조건 비교에서 UME가 ItemKNN보다 네 칸 모두 정확 | [추천모델설계.md](docs/project/추천모델설계.md) |
 | 학습형 랭커 (H&M) | 규칙 상위 300개를 GBDT로 재정렬: MAP@12 **+36% · +18%** (두 분할 유의). 새 버전 `v1-g1-rk`로 등록 · 교체 | [추천모델설계.md](docs/project/추천모델설계.md) "학습형 랭커" |
+| DeepFM 랭커 (H&M) | PyTorch 직접 구현, 같은 특성 · 후보: MAP@12 **+40% · +19%** (GBDT와 같은 수준), 검증 AUC **0.768** (GBDT 0.769, 목표 ≥ 0.70) | [추천모델설계.md](docs/project/추천모델설계.md) "DeepFM 랭커" |
+| FAISS 색인 | 데이터셋별 HNSW · IVF-PQ. 정확 방식 대비 검색 일치율@10 **0.996**(HNSW), Stage-1 300개 재현율 **0.99**(IVF-PQ), p95 6ms 이하 | [검색.md](docs/project/검색.md) "FAISS 색인" |
 | 추천 (서빙) | 세션 반영 · 소분류 다양성 재정렬(추천 상품 종류 +19%) · MAB 탐색 슬롯 · 색상 변형 묶기, 응답 p95 **46 ~ 59ms** (랭커 버전 H&M p95 111ms) | [추천모델설계.md](docs/project/추천모델설계.md), [MAB_탐색.md](docs/project/MAB_탐색.md) |
 | A/B (모의 고객 1만 명) | UME +1.6%p (p = 0.086), 브랜드충성 +13.2%p · 실용주의자 +6.0%p 유의 | [실제카탈로그_AB_파일럿.md](docs/project/실제카탈로그_AB_파일럿.md) |
 | 지속 학습 | 서버 지표 → runner → trainer → 후보 등록 자동 연결(CT 루프), 기존 모델과 MAP@12 · Recall@20 비교 (교체는 관리자) | [재학습.md](docs/project/재학습.md) |
+
+## 아키텍처
+
+```mermaid
+flowchart LR
+    subgraph Client["사용자 · 운영자"]
+        FE["쇼핑 화면<br/>(backend/frontend)"]
+        DASH["관리자 대시보드<br/>(Streamlit)"]
+        SIM["페르소나 시뮬레이터<br/>(7종, A/B · 로그 생성)"]
+    end
+
+    subgraph API["FastAPI (backend/app)"]
+        direction TB
+        SEARCH["/search<br/>질의 파싱 · 한→영 사전<br/>MiniLM(ONNX) · Marqo-FashionSigLIP<br/>→ PCA 256 → 데이터셋별 z 결합"]
+        ANN["FAISS 색인<br/>HNSW · IVF-PQ<br/>(services/ann.py)"]
+        REC["/recommend<br/>Stage 1: UME 규칙 점수<br/>z(텍스트)+z(이미지)+γ·인기 → 300개<br/>Stage 2: 랭커 GBDT · DeepFM<br/>→ 다양성 재정렬 · MAB 탐색 슬롯"]
+        EVT["/events · 세션"]
+        REG["모델 레지스트리 · A/B 배정"]
+    end
+
+    subgraph Store["저장소"]
+        PG[("PostgreSQL + pgvector<br/>상품 · 임베딩 · 이벤트 · 모델")]
+        RD[("Redis<br/>Feature Store")]
+        FS[("data/<br/>임베딩 · 타워 · 랭커")]
+    end
+
+    subgraph Offline["오프라인 (trainer 컨테이너)"]
+        TRAIN["UME 타워 학습 · 재학습<br/>(recsys/retrain.py)"]
+        RANK["랭커 학습<br/>(recsys/ranker_train.py)"]
+        MON["monitoring runner<br/>지표 감시 → 재학습 요청"]
+    end
+
+    FE --> SEARCH & REC & EVT
+    SIM --> SEARCH & REC & EVT
+    DASH --> REG
+    SEARCH --> ANN
+    SEARCH --> PG
+    REC --> PG & RD & FS
+    EVT --> PG & RD
+    REG --> PG
+    PG --> MON --> TRAIN --> FS
+    PG --> RANK --> FS
+    TRAIN -->|후보 등록| REG
+```
 
 ## 구조
 

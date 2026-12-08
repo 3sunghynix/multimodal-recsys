@@ -54,5 +54,9 @@ class Settings(BaseSettings):
     # 서버 시작 시 WARN 1회. 운영에서는 반드시 .env 또는 docker-compose에서 설정.
     admin_api_key: str = ""
 
+    # 검색 색인 (명세 4-2 FAISS). exact = 전체 상품 점수(numpy), hnsw · ivfpq = FAISS 근사 색인 (services/ann.py).
+    # 필터 · global 결합 · faiss 미설치 · 색인 생성 중에는 exact로 대체한다. docker-compose 에서 SEARCH_INDEX 로 덮어쓴다.
+    search_index: str = "exact"
+
 
 settings = Settings()

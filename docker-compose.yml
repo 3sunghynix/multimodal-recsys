@@ -45,6 +45,8 @@ services:
       # 관리자 쓰기 엔드포인트 (POST /models · /experiments) 인증 키. .env 에서 가져온다.
       # 비어 있으면 로컬 개발용으로 통과 (서버 시작 시 WARN). 대시보드도 같은 값을 받아야 교체 버튼이 통한다.
       ADMIN_API_KEY: ${ADMIN_API_KEY:-}
+      # 검색 색인 (명세 4-2 FAISS): hnsw(기본) · ivfpq · exact. 필터가 있는 질의는 항상 exact (services/ann.py)
+      SEARCH_INDEX: ${SEARCH_INDEX:-hnsw}
     ports:
       - "8000:8000"
     volumes:

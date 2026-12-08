@@ -6,6 +6,8 @@
   상품 타워: 상품 콘텐츠 임베딩 → Linear(512) → ReLU → Dropout → Linear(128) → L2
   고객 타워: 고객의 최근 긍정 상품 최대 50개 콘텐츠 임베딩 평균 → 같은 구조의 별도 MLP → L2
   학습: 배치 안의 다른 상품을 부정 예시로 쓰는 softmax (temperature 0.05). 같은 상품이 배치에 또 있으면 부정에서 제외
+        p["negatives"] = "random": 정답 1개당 카탈로그 무작위 상품 p["n_neg"](기본 4)개 (명세 "랜덤 네거티브 1:4"),
+        [정답, 무작위 4개] softmax. 무작위가 정답과 같으면 제외. 비교: recsys/negsample_eval.py
 학습 표본 (이벤트 단위 — 논문은 주 단위)
   고객의 긍정 이벤트(feedback > 0)를 시간순으로 놓고, 이벤트마다 (그보다 **이전 시각**의 긍정 이벤트 최대 50개 → 그 상품).
   같은 시각(H&M은 같은 날)의 다른 구매는 이력에 넣지 않는다 (같은 장바구니가 정답을 알려 주는 누수 방지).
@@ -141,6 +143,9 @@ def train_tower(X: np.ndarray, seq: Sequences, p: dict, device: str, feedback_we
     opt =torch.optim.Adam(list(user.parameters()) + list(item.parameters()), lr=p["lr"], weight_decay=p["weight_decay"])
     gen = torch.Generator().manual_seed(p["seed"])
     n, bs = len(sid), p["batch_size"]
+    negatives, n_neg = p.get("negatives", "inbatch"), int(p.get("n_neg", 4))
+    assert negatives in ("inbatch", "random"), negatives
+    pool = torch.nonzero(Xt.norm(dim=1) > 0).squeeze(1)                 # 임베딩 있는 상품만 무작위 부정 후보
     for epoch in range(p["epochs"]):
         user.train(); item.train()
         order = torch.randperm(n, generator=gen).to(device)
@@ -150,11 +155,19 @@ def train_tower(X: np.ndarray, seq: Sequences, p: dict, device: str, feedback_we
             idx, off = _bag(flat, starts[b], lens[b], device)
             u = F.normalize(user(F.embedding_bag(idx, Xt, off, mode="mean")), dim=1)
             v = F.normalize(item(Xt[labels[b]]), dim=1)
-            logits = u @ v.T / p["temperature"]
-            same = labels[b][None, :] == labels[b][:, None]
-            same.fill_diagonal_(False)
-            logits = logits.masked_fill(same, -1e4)
-            ce = F.cross_entropy(logits, torch.arange(len(b), device=device), reduction="none")
+            if negatives == "inbatch":
+                logits = u @ v.T / p["temperature"]
+                same = labels[b][None, :] == labels[b][:, None]
+                same.fill_diagonal_(False)
+                logits = logits.masked_fill(same, -1e4)
+                target = torch.arange(len(b), device=device)
+            else:
+                negs = pool[torch.randint(0, len(pool), (len(b), n_neg), generator=gen).to(device)]
+                vn = F.normalize(item(Xt[negs.flatten()]), dim=1).view(len(b), n_neg, -1)
+                neg_logit = torch.einsum("bd,bkd->bk", u, vn).masked_fill(negs == labels[b][:, None], -1e4 * p["temperature"])
+                logits = torch.cat([(u * v).sum(1, keepdim=True), neg_logit], 1) / p["temperature"]
+                target = torch.zeros(len(b), dtype=torch.long, device=device)
+            ce = F.cross_entropy(logits, target, reduction="none")
             loss = (ce * w[b]).sum() / w[b].sum()
             opt.zero_grad(); loss.backward(); opt.step()
             total += loss.item() * len(b)

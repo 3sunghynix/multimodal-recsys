@@ -1,6 +1,7 @@
 """B1 2단계 학습형 랭커 (오프라인): UME 규칙 점수 상위 C개 후보를 GBDT로 다시 순위 매기면 MAP@12가 오르나.
 
 실행: docker compose --profile trainer run --rm trainer python -m recsys.ranker_eval   (결과: docs/project/추천모델설계.md "학습형 랭커")
+      DeepFM: -e RANKER_MODEL=deepfm (app.services.deepfm, 같은 특성 · 같은 분할)
 
 지금 서비스(규칙): 점수 = z(text) + z(image) + γ · 인기 z [+ β · 선호 브랜드], Amazon은 산 상품 제외, H&M 고객 벡터는 최근성 λ = 0.9.
 랭커: 그 규칙 점수 상위 C(300)개를 후보로 두고, 아래 특성으로 학습한 GBDT(scikit-learn HistGradientBoosting, 새 의존성 없음) 확률 순으로 12개.
@@ -206,17 +207,29 @@ def build_training(cat: Catalog, train: pd.DataFrame, how: str, rng):
     return np.concatenate(Xs), np.concatenate(ys).astype(int), recall, len(users)
 
 
-def fit(Xtr: np.ndarray, ytr: np.ndarray, rng):
-    """GBDT 학습 (검증 20%는 AUC용으로 떼어 둠). 이 데이터셋에서 값이 하나뿐인 특성은 뺀다
-    (예: Amazon은 산 상품을 후보에서 빼므로 구매 특성이 전부 0 · 결측). 반환: (모델, 열 번호, 특성 이름, 검증 AUC, 검증 표본)."""
+def make_model(kind: str | None = None):
+    """랭커 모델. kind (또는 환경 변수 RANKER_MODEL): "gbdt"(기본, 운영 v1-g1-rk) · "deepfm"(PyTorch, app.services.deepfm)."""
+    import os
+    kind = (kind or os.environ.get("RANKER_MODEL") or "gbdt").lower()
+    if kind == "deepfm":
+        from app.services.deepfm import DeepFMClassifier
+        return DeepFMClassifier(random_state=SEED)
+    if kind != "gbdt":
+        raise ValueError(f"알 수 없는 랭커 모델: {kind}")
     from sklearn.ensemble import HistGradientBoostingClassifier
+    return HistGradientBoostingClassifier(max_iter=300, learning_rate=0.05, max_leaf_nodes=31, l2_regularization=1.0,
+                                          early_stopping=True, validation_fraction=0.1, random_state=SEED)
+
+
+def fit(Xtr: np.ndarray, ytr: np.ndarray, rng, kind: str | None = None):
+    """랭커 학습 (검증 20%는 AUC용으로 떼어 둠). kind: make_model 참고 (기본 GBDT). 이 데이터셋에서 값이 하나뿐인 특성은 뺀다
+    (예: Amazon은 산 상품을 후보에서 빼므로 구매 특성이 전부 0 · 결측). 반환: (모델, 열 번호, 특성 이름, 검증 AUC, 검증 표본)."""
     from sklearn.metrics import roc_auc_score
     keep = [j for j in range(len(FEATURES)) if np.unique(Xtr[~np.isnan(Xtr[:, j]), j]).size > 1]
     X = Xtr[:, keep]
     perm = rng.permutation(len(ytr))
     va, tr = perm[:len(ytr) // 5], perm[len(ytr) // 5:]
-    model = HistGradientBoostingClassifier(max_iter=300, learning_rate=0.05, max_leaf_nodes=31, l2_regularization=1.0,
-                                           early_stopping=True, validation_fraction=0.1, random_state=SEED)
+    model = make_model(kind)
     model.fit(X[tr], ytr[tr])
     auc = float(roc_auc_score(ytr[va], model.predict_proba(X[va])[:, 1]))
     return model, keep, [FEATURES[j] for j in keep], auc, (X[va], ytr[va])
@@ -249,7 +262,7 @@ def evaluate(db, ix, source: str, how: str) -> dict:
            "train_users": int(n_tr_users), "train_rows": int(len(ytr)), "train_pos": int(ytr.sum()),
            "candidate_recall@300_train": round(recall_tr, 4),
            "candidate_recall@300_test": round(float(hits / max(len(truth), 1)), 4),
-           "val_auc": round(auc, 4), "iterations": int(model.n_iter_), "features_dropped": [f for f in FEATURES if f not in used],
+           "model": type(model).__name__, "val_auc": round(auc, 4), "iterations": int(model.n_iter_), "features_dropped": [f for f in FEATURES if f not in used],
            "importance": importance}
     per = {}
     for name, rec in (("rule", np.concatenate(rec_rule)), ("ranker", np.concatenate(rec_rank))):

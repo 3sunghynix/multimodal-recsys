@@ -1,0 +1,90 @@
+{
+ "hm/log_lastout": {
+  "eval_users": 5000,
+  "catalog": 19998,
+  "test_window": "log_lastout",
+  "train_users": 5000,
+  "train_rows": 252523,
+  "train_pos": 2523,
+  "candidate_recall@300_train": 0.5046,
+  "candidate_recall@300_test": 0.5346,
+  "model": "DeepFMClassifier",
+  "val_auc": 0.7609,
+  "iterations": 5,
+  "features_dropped": [
+   "brand_match"
+  ],
+  "rule": {
+   "map@12": 0.06383,
+   "recall@12": 0.1774,
+   "coverage@12": 0.3292
+  },
+  "ranker": {
+   "map@12": 0.08943,
+   "recall@12": 0.2084,
+   "coverage@12": 0.3236
+  },
+  "ranker_minus_rule": {
+   "map@12": {
+    "diff": 0.0256,
+    "ci95": [
+     0.02085,
+     0.03044
+    ],
+    "rel": 0.401
+   },
+   "recall@12": {
+    "diff": 0.031,
+    "ci95": [
+     0.0244,
+     0.0378
+    ],
+    "rel": 0.175
+   }
+  }
+ },
+ "hm/time_week": {
+  "eval_users": 5000,
+  "catalog": 19998,
+  "test_window": "time_week",
+  "train_users": 5000,
+  "train_rows": 254494,
+  "train_pos": 4494,
+  "candidate_recall@300_train": 0.2741,
+  "candidate_recall@300_test": 0.2995,
+  "model": "DeepFMClassifier",
+  "val_auc": 0.7615,
+  "iterations": 5,
+  "features_dropped": [
+   "brand_match"
+  ],
+  "rule": {
+   "map@12": 0.04211,
+   "recall@12": 0.08455,
+   "coverage@12": 0.386
+  },
+  "ranker": {
+   "map@12": 0.05015,
+   "recall@12": 0.09922,
+   "coverage@12": 0.3906
+  },
+  "ranker_minus_rule": {
+   "map@12": {
+    "diff": 0.00804,
+    "ci95": [
+     0.00547,
+     0.01063
+    ],
+    "rel": 0.191
+   },
+   "recall@12": {
+    "diff": 0.01467,
+    "ci95": [
+     0.01049,
+     0.01864
+    ],
+    "rel": 0.173
+   }
+  }
+ }
+}

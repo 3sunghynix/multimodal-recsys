@@ -78,7 +78,10 @@ async def lifespan(app: FastAPI):
             from .db import SessionLocal
             from .services.catalog_index import get_index
             with SessionLocal() as db:
-                get_index(db)
+                ix = get_index(db)
+            if settings.search_index != "exact":            # FAISS 검색 색인도 미리 (services/ann.py)
+                from .services import ann
+                ann.get(ix, settings.search_index, wait=True)
         except Exception as e:                                   # DB가 비었거나 아직 준비 전이어도 서버는 뜬다
             print(f"[색인 미리 만들기 건너뜀] {e}")
     threading.Thread(target=_warm, daemon=True).start()
