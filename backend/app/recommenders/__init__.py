@@ -3,4 +3,4 @@
 ume: 텍스트 · 이미지 Two-Tower 점수 합산 + 인기 · 브랜드 가산 (recommenders/ume.py, 학습은 recsys/ume.py).
 """
 from .base import REGISTRY, Recommender, get, register  # noqa: F401
-from . import popularity, ume  # noqa: F401  모델 등록
+from . import cold_start, popularity, ume  # noqa: F401  모델 등록

@@ -306,3 +306,48 @@ def parquet_inventory(directory):
             meta = pq.read_metadata(path)
             rows.append({"파일": path.name, "행 수": meta.num_rows, "열 수": meta.num_columns})
     return rows
+
+
+SEARCH_METRICS = ("mrr@10", "ndcg@10", "p@10")
+
+
+def search_eval_summary(raw) -> dict:
+    """backend/scripts/search_baseline_eval.py 결과(kind=search_eval_v1)를 검증해 표시용으로 돌려준다.
+
+    systems: bm25(항상) · service(선택), 지표는 0 ~ 1. 차이 구간 · 목표 · 지연은 있으면 검증한다. 숫자를 지어내지 않는다."""
+    obj = load_json(raw) if isinstance(raw, (bytes, bytearray)) else raw
+    if not isinstance(obj, dict) or obj.get("kind") != "search_eval_v1":
+        raise ValueError("search_baseline_eval 결과(kind=search_eval_v1)가 아닙니다.")
+    for key in ("split", "evaluation_id", "relevance"):
+        if not obj.get(key):
+            raise ValueError(f"평가 조건 필요: {key}")
+    systems = obj.get("systems")
+    if not isinstance(systems, dict) or "bm25" not in systems or not set(systems) <= {"bm25", "service"}:
+        raise ValueError("systems에는 bm25(필수)와 service만 올 수 있습니다.")
+    for name, values in systems.items():
+        if not isinstance(values, dict) or set(values) != set(SEARCH_METRICS):
+            raise ValueError(f"{name}: 지표는 {', '.join(SEARCH_METRICS)}가 모두 필요합니다.")
+        for m, v in values.items():
+            number(v, f"{name} {m}", 1)
+    n = obj.get("n_queries")
+    if isinstance(n, bool) or not isinstance(n, int) or n <= 0:
+        raise ValueError("n_queries는 양의 정수여야 합니다.")
+    targets = {m: number(v, f"목표 {m}", 1) for m, v in (obj.get("targets") or {}).items() if m in SEARCH_METRICS}
+    diffs = {}
+    for m, d in (obj.get("diff_service_minus_bm25") or {}).items():
+        if "service" not in systems or m not in SEARCH_METRICS:
+            raise ValueError("차이 구간은 service가 있을 때 지원 지표에만 둡니다.")
+        lo, hi = d["ci95"]
+        values = [d["diff"], lo, hi]
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or abs(v) > 1 for v in values):
+            raise ValueError(f"{m}: 차이 · 구간 값이 잘못됐습니다.")
+        if not lo <= d["diff"] <= hi:
+            raise ValueError(f"{m}: 차이가 95% 구간 밖입니다.")
+        diffs[m] = {"diff": float(d["diff"]), "ci95": (float(lo), float(hi))}
+    latency = obj.get("latency")
+    if latency is not None:
+        for key in ("server_p95_ms", "client_p95_ms", "target_p95_ms"):
+            number(latency.get(key), f"지연 {key}")
+    return {**obj, "targets": targets, "diffs": diffs, "latency": latency,
+            "rows": [{"시스템": "서비스 검색" if name == "service" else "BM25 (텍스트 단독)", "지표": m.upper(),
+                      "값": float(values[m])} for name, values in systems.items() for m in SEARCH_METRICS]}

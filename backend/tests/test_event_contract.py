@@ -78,6 +78,8 @@ def test_recommend_writes_row_to_recommend_requests(client):
         assert row.experiment_id is None and row.variant is None
         # active 모델이 세팅됐으므로 model_version_id 는 채워짐
         assert row.model_version_id is not None
+        # 요청 처리 시간 (A/B 응답 시간 가드레일)
+        assert row.latency_ms is not None and row.latency_ms > 0
 
 
 def test_recommend_two_requests_have_distinct_request_ids(client):

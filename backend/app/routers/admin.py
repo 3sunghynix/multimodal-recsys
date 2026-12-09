@@ -194,6 +194,10 @@ def _analysis_data(db: Session, exp: Experiment) -> list[VariantData]:
     for variant, n, short in req:
         if variant in data:
             data[variant].requests, data[variant].short_requests = int(n), int(short or 0)
+    for variant, ms in db.execute(select(RecommendRequest.variant, RecommendRequest.latency_ms)
+                                  .where(RecommendRequest.experiment_id == exp.id, RecommendRequest.latency_ms.is_not(None))):
+        if variant in data:
+            data[variant].latencies_ms.append(float(ms))
     return [data[k] for k in sorted(data)]
 
 

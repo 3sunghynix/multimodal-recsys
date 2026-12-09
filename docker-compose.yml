@@ -47,6 +47,10 @@ services:
       ADMIN_API_KEY: ${ADMIN_API_KEY:-}
       # 검색 색인 (명세 4-2 FAISS): hnsw(기본) · ivfpq · exact. 필터가 있는 질의는 항상 exact (services/ann.py)
       SEARCH_INDEX: ${SEARCH_INDEX:-hnsw}
+      # 추천 Stage-1 후보 색인 (명세 4-3): ivfpq(기본, 후보 300개 재현율 0.99) · hnsw · exact (recommenders/ume.py)
+      CANDIDATE_INDEX: ${CANDIDATE_INDEX:-ivfpq}
+      # 인기 순위 집계 캐시(초). 이벤트 140만 건 GROUP BY 가 요청마다 250 ~ 350ms → 캐시로 수 ms (recommenders/popularity.py)
+      POPULARITY_CACHE_S: ${POPULARITY_CACHE_S:-30}
     ports:
       - "8000:8000"
     volumes:
@@ -57,6 +61,31 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+
+  # 실시간 시뮬레이터 (명세 2-4): docker compose up 하면 api 가 준비(active 모델 등록)되는 대로 가상 고객이
+  # 추천 세션 · 검색을 반복해 search · view · click · add_to_cart · purchase 로그를 계속 만든다 (simulator/live.py).
+  # 끄기: .env 에 SIM_LIVE=0. 속도: SIM_CUSTOMERS(라운드당 고객) · SIM_SEARCHES · SIM_INTERVAL_S(초).
+  # 페르소나 행동: SIM_CATALOG · SIM_ITEM_SNAPSHOT (컨테이너 경로, 예 /data/full_catalog · /data/db_items.json).
+  simulator:
+    image: msrs-backend:latest   # api 와 같은 이미지 (numpy · pandas 포함)
+    environment:
+      SIM_LIVE: ${SIM_LIVE:-1}
+      SIM_BASE_URL: http://api:8000
+      SIM_CUSTOMERS: ${SIM_CUSTOMERS:-20}
+      SIM_SEARCHES: ${SIM_SEARCHES:-20}
+      SIM_INTERVAL_S: ${SIM_INTERVAL_S:-30}
+      SIM_CATALOG: ${SIM_CATALOG:-}
+      SIM_ITEM_SNAPSHOT: ${SIM_ITEM_SNAPSHOT:-}
+      SIM_CONFIG: ${SIM_CONFIG:-}
+      PYTHONPATH: /app
+    volumes:
+      - ./simulator:/app/simulator:ro
+      - ./recsys:/app/recsys:ro
+      - ./data:/data:ro
+    command: ["python", "-m", "simulator.live"]
+    restart: on-failure           # SIM_LIVE=0 이면 정상 종료(0) → 다시 띄우지 않음
+    depends_on:
+      - api
 
   # 재학습 (명세 4.6). 평소에는 뜨지 않는다 (profile) — 필요할 때 한 번 실행:
   #   docker compose run --rm trainer                       # 새 로그 1만 건 이상이면 이어서 학습 → 후보 버전 등록
@@ -72,6 +101,7 @@ services:
     volumes:
       - ./data:/data
       - ./recsys:/app/recsys:ro
+      - ./src:/app/src:ro           # 명세 평가 스크립트 (src/evaluation/metrics.py)
     command: ["python", "-m", "recsys.retrain"]
     depends_on:
       db:

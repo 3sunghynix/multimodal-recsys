@@ -245,6 +245,8 @@ def test_scored_values_match_numpy_and_api_labels_model(env):
 
 
 def test_reason_says_popular_when_ume_falls_back(env):
+    """신규 사용자 규칙 (팀 요구사항): 이력<5 신규 고객은 cold_start_popular_plus_trending 로 바뀜.
+    users[0] 는 이력 4개라 아래서 1개 추가해 UME 경로(personalized) 유지."""
     Session, ids, params, _ = env
 
     def override():
@@ -256,6 +258,9 @@ def test_reason_says_popular_when_ume_falls_back(env):
 
     with Session() as s:
         s.add(ModelVersion(name="ume", version="reason", status="active", params=params))
+        # users[0] 는 기본 4개 → cold_start 임계값 미만. UME 경로 유지하려면 +1
+        s.add(Event(user_id=ids["users"][0], item_id=ids["amazon"][7], type="click",
+                    created_at=T0 + timedelta(days=10)))
         cold = User(source="sim")
         s.add(cold)
         s.commit()
@@ -264,16 +269,18 @@ def test_reason_says_popular_when_ume_falls_back(env):
     try:
         client = TestClient(app)
         warm = client.get(f"/recommend/{ids['users'][0]}", params={"k": 3}).json()["recommendations"]
-        new = client.get(f"/recommend/{cold_id}", params={"k": 3}).json()["recommendations"]
+        new_body = client.get(f"/recommend/{cold_id}", params={"k": 3}).json()
         assert {r["reason"] for r in warm} == {"personalized"}
-        assert {r["reason"] for r in new} == {"popular"}          # 신규 고객은 인기로 대체됐다고 표시
+        # 리뷰 #110 #3: 신규 고객은 cold_start_popular_plus_trending 로 투명 표시 (이전엔 "popular" 로 모호)
+        assert new_body["applied_rule"] == "cold_start_popular_plus_trending"
+        assert {r["reason"] for r in new_body["recommendations"]} == {"cold_start_popular_plus_trending"}
     finally:
         app.dependency_overrides.clear()
 
 
 def test_score_basis_per_path(env):
-    """세 경로의 점수 단위가 달라서 응답 score_basis 로 구분한다 (#38 리뷰).
-    데이터셋 하나 → ume_zscore, 데이터셋 여럿 → rank_percentile (0 ~ 1), 신규 고객 → event_weight_sum (인기 대체)."""
+    """네 경로의 점수 단위가 달라서 응답 score_basis 로 구분한다 (#38 리뷰, 팀 요구사항 cold_start 추가).
+    데이터셋 하나 → ume_zscore, 데이터셋 여럿 → rank_percentile (0 ~ 1), 신규 고객 → popular_plus_trending (cold_start)."""
     Session, ids, params, _ = env
 
     def override():
@@ -285,6 +292,11 @@ def test_score_basis_per_path(env):
 
     with Session() as s:
         s.add(ModelVersion(name="ume", version="basis", status="active", params=params))
+        # users[0] 는 기본 4건, users[1] 는 2건 → cold_start 임계값(5) 미만. UME 경로 유지하려면 추가 이벤트.
+        s.add_all([Event(user_id=ids["users"][0], item_id=ids["amazon"][7], type="click",
+                         created_at=T0 + timedelta(days=10))])
+        s.add_all([Event(user_id=ids["users"][1], item_id=ids["amazon"][j], type="click",
+                         created_at=T0 + timedelta(hours=j)) for j in range(2, 6)])
         cold = User(source="sim")
         s.add(cold)
         s.commit()
@@ -300,9 +312,10 @@ def test_score_basis_per_path(env):
         assert {r["score_basis"] for r in single} == {"ume_zscore"}
         assert {r["score_basis"] for r in multi} == {"rank_percentile"}
         assert all(0.0 <= r["score"] <= 1.0 for r in multi)
-        assert {r["score_basis"] for r in new} == {"event_weight_sum"}
+        # 신규 고객: cold_start 로 교체 → popular_plus_trending basis, cold_start_... reason
+        assert {r["score_basis"] for r in new} == {"popular_plus_trending"}
         assert {r["score_kind"] for r in single + multi + new} == {"model"}
-        assert {r["reason"] for r in new} == {"popular"}
+        assert {r["reason"] for r in new} == {"cold_start_popular_plus_trending"}
     finally:
         app.dependency_overrides.clear()
 
@@ -606,3 +619,232 @@ def test_rerank_fills_by_ranker_order_when_ranker_on(env, monkeypatch):
         fill = seen["fill"]
         by_fill = [int(hm_ids[i]) for i in np.argsort(-fill, kind="stable")]           # 빈 자리 채우는 순서 = 랭커 순서
         assert by_fill[:10] == order and len(ix_ids)
+
+
+# ─── Stage-1 FAISS 후보 (명세 4-3, candidate_index) ────────────────────────────────
+
+def _faiss_env(monkeypatch):
+    pytest.importorskip("faiss")
+    import functools
+
+    from app.recommenders import ume
+    from app.services import ann
+    monkeypatch.setattr(ann, "MIN_TRAIN", 0)                         # 테스트 카탈로그(30 · 10개)에서도 색인
+    monkeypatch.setattr(ume, "candidate_index", functools.partial(ume.candidate_index, wait=True))   # 백그라운드 대신 즉시
+    ume._cand_cache.clear()
+    return ume
+
+
+def test_faiss_stage1_matches_exact(env, monkeypatch):
+    """flat 색인(정확한 내적)이면 FAISS 후보 경로의 상위 k가 전체 점수와 같다 — 인기 · 브랜드 가산 · 산 상품 제외 ·
+    두 데이터셋 백분위 섞기 · 재정렬까지. 후보 수(candidate_n)가 데이터셋보다 작아야 실제로 후보만 쓴다."""
+    _faiss_env(monkeypatch)
+    Session, ids, params, tmp = env
+    base = {**params, "gamma": 1.0, "beta": {"amazon": 2.0}, "exclude_purchased": {"amazon": True}, "pop_recent_days": {}}
+    with Session() as s:
+        for k, rr, n_cand in ((5, None, 12), (3, None, 8), (2, {}, 16)):
+            for uid in ids["users"]:                                 # amazon 구매 · 두 데이터셋 클릭 · amazon 반복 구매
+                want = recommenders.get("ume", {**base, "rerank": rr, "candidate_index": "exact"}).recommend_scored(s, uid, k)
+                m = recommenders.get("ume", {**base, "rerank": rr, "candidate_index": "flat", "candidate_n": n_cand})
+                got = m.recommend_scored(s, uid, k)
+                assert m.candidate_index_used == "faiss-flat"
+                assert [i for i, _ in got] == [i for i, _ in want], (k, rr, n_cand, uid)
+                assert [v for _, v in got] == pytest.approx([v for _, v in want], abs=1e-3)
+
+
+def test_faiss_stage1_falls_back_when_index_missing(env, monkeypatch):
+    """색인을 만들 수 없으면(상품 수 < MIN_TRAIN · exact) 전체 점수, 응답 candidate_index 로 구분."""
+    Session, ids, params, tmp = env
+    from app.recommenders import ume
+    ume._cand_cache.clear()
+    with Session() as s:
+        m = recommenders.get("ume", {**params, "candidate_index": "ivfpq"})   # MIN_TRAIN 5000 > 30개 → 정확 방식
+        assert m.recommend_scored(s, ids["users"][0], 5) and m.candidate_index_used == "exact"
+        s.add(ModelVersion(name="ume", version="v-f", params={**params, "candidate_index": "ivfpq"}, status="active"))
+        s.commit()
+
+    def override():
+        s = Session()
+        try:
+            yield s
+        finally:
+            s.close()
+
+    app.dependency_overrides[app_db.get_db] = override
+    try:
+        # users[2] = 이력 5건 — 신규 사용자 규칙(이력 < 5 → cold_start)에 걸리지 않고 UME 경로를 탄다
+        r = TestClient(app).get(f"/recommend/{ids['users'][2]}", params={"k": 3})
+        assert r.status_code == 200 and r.json()["candidate_index"] == "exact"
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_faiss_stage1_with_ranker(env, monkeypatch):
+    """랭커 데이터셋(H&M)도 FAISS 후보 안에서 랭커 확률 순 — 특성은 데이터셋 전체 순번 기준이라 오류 없이 돈다."""
+    _faiss_env(monkeypatch)
+    Session, ids, params, tmp = env
+    with Session() as s:
+        u = User(source="hm")
+        s.add(u)
+        s.flush()
+        s.add_all([Event(user_id=u.id, item_id=ids["hm"][j], type="purchase", created_at=T0 + timedelta(days=j)) for j in (0, 1)])
+        s.commit()
+        _write_ranker(tmp / "rk" / "hm", prefer_low_rule=False)
+        p = {**params, "rerank": None, "ranker": {"hm": str(tmp / "rk" / "hm")}, "gamma": 1.0, "pop_recent_days": {}}
+        m = recommenders.get("ume", {**p, "candidate_index": "flat", "candidate_n": 6})
+        got = m.recommend(s, u.id, 4)
+        assert m.ranker_sources == ["hm"] and m.candidate_index_used == "faiss-flat"
+        assert len(got) == 4 and set(got) <= set(ids["hm"])
+        exact = recommenders.get("ume", {**p, "candidate_index": "exact"})
+        assert set(got) <= set(exact.recommend(s, u.id, 10))
+
+
+# ─── C6: 평점 1~2점 상품은 UME 고객 벡터 입력에서 제외 ─────────────────────
+
+def test_low_rating_items_excluded_from_user_history(env):
+    """type='rating' + rating ≤ 2 로 평가한 상품은 이력에서 · 후보에서 모두 빠진다. 순서는 rerank 영향으로
+    수동 재계산과 미묘하게 달라질 수 있어 (기존 test_recency_decay_... 테스트와 같은 flakiness) 멤버십만 검증."""
+    Session, ids, params, _ = env
+    uid = ids["users"][0]
+    bad = ids["amazon"][0]                                             # 이력 중 하나 (j=0)
+    with Session() as s:
+        base = recommenders.get("ume", params).recommend(s, uid, 30)
+        assert bad in base                                             # 사전 조건: 평점 전에는 후보 안에 있다
+        s.add(Event(user_id=uid, item_id=bad, type="rating", rating=2, created_at=T0 + timedelta(hours=1)))
+        s.commit()
+        after = recommenders.get("ume", params).recommend(s, uid, 30)
+    assert bad not in after and base != after                          # 후보에서 빠지고 추천도 달라짐
+
+
+def test_high_rating_or_no_rating_keeps_items_in_history(env):
+    """평점 3 이상이거나 평점 없음은 UME 이력 그대로 — 기존 동작 보존."""
+    Session, ids, params, _ = env
+    uid = ids["users"][0]
+    with Session() as s:
+        base = recommenders.get("ume", params).recommend(s, uid, 30)
+        # 이력 4개 전부 ≥3 점으로 평가 → UME 는 전부 포함 → 결과 동일
+        for j in (0, 3, 6, 4):
+            s.add(Event(user_id=uid, item_id=ids["amazon"][j], type="rating", rating=5, created_at=T0 + timedelta(hours=1)))
+        s.commit()
+        same = recommenders.get("ume", params).recommend(s, uid, 30)
+    assert same == base                                                # 5점 평가해도 결과 그대로
+
+
+def test_low_rating_from_other_user_does_not_affect_me(env):
+    """다른 고객의 저평점은 내 추천에 영향 없음 — 평점 필터는 (user, item) 쌍 기준."""
+    Session, ids, params, _ = env
+    me, other = ids["users"][0], ids["users"][2]
+    with Session() as s:
+        base = recommenders.get("ume", params).recommend(s, me, 30)
+        # 다른 고객이 내 이력 상품 j=0 에 1점을 줘도, 내 추천은 그대로여야 함
+        s.add(Event(user_id=other, item_id=ids["amazon"][0], type="rating", rating=1, created_at=T0 + timedelta(hours=1)))
+        s.commit()
+        same = recommenders.get("ume", params).recommend(s, me, 30)
+    assert same == base
+
+
+def test_low_rating_items_removed_from_recommendations(env):
+    """1~2점 준 상품은 추천 결과에 **안 나온다** (화면 안내 '1~2점은 다음 추천에서 뺍니다' 와 동작 일치, PR #97 리뷰).
+    user[0] 은 amazon 이력만 있어 amazon 후보만 나옴 → amazon 상품으로 검증."""
+    Session, ids, params, _ = env
+    uid = ids["users"][0]
+    bad1, bad2 = ids["amazon"][5], ids["amazon"][7]
+    with Session() as s:
+        s.add_all([
+            Event(user_id=uid, item_id=bad1, type="rating", rating=1, created_at=T0 + timedelta(hours=1)),
+            Event(user_id=uid, item_id=bad2, type="rating", rating=2, created_at=T0 + timedelta(hours=1)),
+        ])
+        s.commit()
+        rec = recommenders.get("ume", params).recommend(s, uid, 30)    # amazon 30개 전체 요청
+    assert bad1 not in rec and bad2 not in rec and len(rec) == 28       # 30개 중 2개 제외
+
+
+def test_high_rating_items_stay_in_candidates(env):
+    """3점 이상 평가는 후보에서 **안 뺀다** (평점 없음과 동치)."""
+    Session, ids, params, _ = env
+    uid = ids["users"][0]
+    ok = ids["amazon"][9]
+    with Session() as s:
+        base = recommenders.get("ume", params).recommend(s, uid, 30)
+        assert ok in base                                               # 사전 조건
+        s.add(Event(user_id=uid, item_id=ok, type="rating", rating=3, created_at=T0 + timedelta(hours=1)))
+        s.commit()
+        after = recommenders.get("ume", params).recommend(s, uid, 30)
+    assert ok in after                                                  # 3점은 제외 안 됨
+
+
+def test_low_rating_excluded_from_popularity_fallback(env):
+    """신규 고객 등 UME 가 아무 데이터셋도 못 돌릴 때(= 인기 대체 경로) 도 저평점 상품은 뺀다."""
+    from app.recommenders.popularity import _popular
+    Session, ids, params, _ = env
+    with Session() as s:
+        new = User(source="sim")
+        s.add(new); s.commit()
+        pop_all = _popular(s, 50)                                       # 평점 없이 인기 50개
+        assert len(pop_all) > 2                                         # 뺄 여유가 있어야 테스트 의미
+        bad_a, bad_b = pop_all[0], pop_all[1]                           # 인기 상위 2개를 저평점으로
+        s.add_all([
+            Event(user_id=new.id, item_id=bad_a, type="rating", rating=1, created_at=T0 + timedelta(hours=1)),
+            Event(user_id=new.id, item_id=bad_b, type="rating", rating=2, created_at=T0 + timedelta(hours=1)),
+        ])
+        s.commit()
+        rec = recommenders.get("ume", params).recommend(s, new.id, 10)
+    assert bad_a not in rec and bad_b not in rec
+
+
+def test_latest_rating_beats_earlier_low_rating(env):
+    """2차 리뷰 반영: (user, item) 별 **최신** rating 을 기준으로 저평점 판정.
+    먼저 2점 → 나중에 5점으로 바꾸면 더 이상 제외되지 않는다."""
+    Session, ids, params, _ = env
+    uid = ids["users"][0]
+    item = ids["amazon"][0]
+    with Session() as s:
+        s.add(Event(user_id=uid, item_id=item, type="rating", rating=2, created_at=T0 + timedelta(hours=1)))
+        s.commit()
+        after_low = recommenders.get("ume", params).recommend(s, uid, 30)
+        assert item not in after_low                                    # 사전 조건: 저평점 상태 → 제외
+        # 같은 상품을 5점으로 다시 평가 (최신 평점 = 5) → 포함돼야 함
+        s.add(Event(user_id=uid, item_id=item, type="rating", rating=5, created_at=T0 + timedelta(hours=2)))
+        s.commit()
+        after_high = recommenders.get("ume", params).recommend(s, uid, 30)
+    assert item in after_high                                           # 최신 5점 → 포함
+
+
+def test_latest_rating_from_high_to_low_still_excludes(env):
+    """반대 방향: 5 → 2 로 바꾸면 최신이 2 점이라 제외돼야 한다."""
+    Session, ids, params, _ = env
+    uid = ids["users"][0]
+    item = ids["amazon"][3]                                             # 이력 안에 있는 상품
+    with Session() as s:
+        s.add(Event(user_id=uid, item_id=item, type="rating", rating=5, created_at=T0 + timedelta(hours=1)))
+        s.commit()
+        after_high = recommenders.get("ume", params).recommend(s, uid, 30)
+        assert item in after_high                                       # 사전 조건: 5점 상태 → 포함
+        # 같은 상품을 1점으로 다시 평가 → 최신 1점 → 제외
+        s.add(Event(user_id=uid, item_id=item, type="rating", rating=1, created_at=T0 + timedelta(hours=2)))
+        s.commit()
+        after_low = recommenders.get("ume", params).recommend(s, uid, 30)
+    assert item not in after_low
+
+
+def test_low_rated_items_removed_from_session_clicks(env):
+    """세션 클릭 중 저평점 상품은 세션 벡터에 들어가지 않는다 (리뷰 반영 — 화면 안내와 일치)."""
+    Session, ids, params, _ = env
+    uid = ids["users"][0]
+    clicked_bad = ids["amazon"][0]                                     # 세션에서 클릭한 저평점 상품
+    with Session() as s:
+        session_id = "sess_rating_test"
+        # (1) 세션에서 상품 클릭 (2) 그 상품에 1점. session_weight > 0 에서 세션 벡터가 이 클릭을 통상 포함함.
+        s.add_all([
+            Event(user_id=uid, item_id=clicked_bad, type="click", session_id=session_id,
+                  created_at=T0 + timedelta(hours=1)),
+            Event(user_id=uid, item_id=clicked_bad, type="rating", rating=1,
+                  created_at=T0 + timedelta(hours=1, minutes=1)),
+        ])
+        s.commit()
+        rec_obj = recommenders.get("ume", {**params, "session_weight": 0.5})
+        rec_obj.session_id = session_id
+        rec = rec_obj.recommend(s, uid, 30)
+    # 저평점 상품은 추천에서도 빠지고, 세션 클릭 집계에서도 빠져 session_clicks_used 가 감소
+    assert clicked_bad not in rec
+    assert rec_obj.session_clicks_used == 0                            # 유일한 세션 클릭이 저평점이라 전부 제거

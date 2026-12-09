@@ -94,7 +94,8 @@ def test_clear_win_with_enough_users():
     assert p["metric"] == "user_click_rate" and p["significant"] and p["diff_ci_95"][0] > 0
     assert {c["metric"] for c in r["secondary"]} == {"ctr", "user_cart_rate", "user_purchase_rate"}
     assert all("p_value_holm" in c and "p_value_bh" in c for c in r["secondary"])
-    assert r["sample_size"]["enough"] and all(g["ok"] for g in r["guardrails"])
+    assert r["sample_size"]["enough"] and all(g["ok"] is not False for g in r["guardrails"])
+    assert next(g for g in r["guardrails"] if g["name"] == "latency_p95")["ok"] is None   # 지연 기록이 없으면 판정 보류
 
 
 def test_underpowered_is_not_called_a_win():
@@ -137,3 +138,59 @@ def test_single_user_variance_is_json_safe():
 
 def test_need_two_variants():
     assert analyze([_variant("A", 10, 0.3)])["status"] == "need_two_variants"
+
+
+# ── 응답 시간 가드레일 (p95 ≤ 200ms) ──
+def test_p95_nearest_rank():
+    from app.services.ab_analysis import p95
+    assert p95([]) is None and p95([5.0]) == 5.0
+    assert p95([float(i) for i in range(1, 101)]) == 95.0        # 100개 중 95번째
+    assert p95([float(i) for i in range(1, 21)]) == 19.0         # ceil(0.95 × 20) = 19
+
+
+def test_latency_guardrail_blocks_slow_treatment():
+    a, b = _variant("A", 5000, 0.30, seed=1), _variant("B", 5000, 0.36, seed=2)
+    a.latencies_ms = [120.0] * 1000
+    b.latencies_ms = [150.0] * 900 + [450.0] * 100              # 10%가 450ms → p95 450
+    r = analyze([a, b])
+    g = next(x for x in r["guardrails"] if x["name"] == "latency_p95")
+    assert g["ok"] is False and g["value"] == 450.0 and g["baseline"] == 120.0 and g["n"] == 1000
+    assert r["decision"] == "guardrail_fail"
+
+
+def test_latency_guardrail_passes_fast_treatment():
+    a, b = _variant("A", 5000, 0.30, seed=1), _variant("B", 5000, 0.36, seed=2)
+    a.latencies_ms, b.latencies_ms = [120.0] * 100, [150.0] * 97 + [300.0] * 3   # p95 = 150 (상위 3%만 느림)
+    r = analyze([a, b])
+    assert next(x for x in r["guardrails"] if x["name"] == "latency_p95")["ok"] is True
+    assert r["decision"] == "treatment_wins"
+
+
+# ── 구매 비열등: 표본 미달이면 유의하게 나쁠 때만 실패 ──
+def test_noninferiority_n_textbook():
+    from app.services.ab_analysis import noninferiority_n
+    assert 11_500 < noninferiority_n(0.117, 0.0117) < 12_200           # 그룹당 약 11,900 (guardrail_check와 같음)
+    assert noninferiority_n(0.0, 0.01) is None
+
+
+def _buyers(name, n, buyers, clickers):
+    v = VariantData(name=name, weight=1.0, requests=n * 3)
+    for i in range(n):
+        v.users[i] = UserCounts(views=10, clicks=int(i < clickers), carts=int(i < buyers), purchases=int(i < buyers))
+    return v
+
+
+def test_purchase_guardrail_inconclusive_when_underpowered_and_not_significantly_worse():
+    """A/A 수준 차이(11.7% vs 11.0%)에 그룹당 3,000명: 하한은 −10% 기준 밖이지만 상한 > 0 → 실패가 아니라 보류."""
+    r = analyze([_buyers("A", 3000, 350, 1500), _buyers("B", 3000, 330, 1500)])
+    g = next(x for x in r["guardrails"] if x["name"] == "purchase_noninferiority")
+    assert g["value"] < g["threshold"] and g["upper"] > 0
+    assert g["enough_n"] is False and g["required_n_per_group"] > 3000 and g["ok"] is None
+    assert r["decision"] != "guardrail_fail"
+
+
+def test_purchase_guardrail_fails_when_significantly_worse_even_if_underpowered():
+    """서버 A/B(11-30)처럼 유의하게 낮으면 (11.7% → 9.0%, 상한 < 0) 표본이 모자라도 실패."""
+    r = analyze([_buyers("A", 3000, 350, 1500), _buyers("B", 3000, 270, 1600)])
+    g = next(x for x in r["guardrails"] if x["name"] == "purchase_noninferiority")
+    assert g["upper"] < 0 and g["ok"] is False and r["decision"] == "guardrail_fail"

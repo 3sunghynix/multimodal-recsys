@@ -45,3 +45,35 @@ def test_deepfm_handles_all_nan_and_unseen_values():
     Z = X[:10].copy()
     Z[:, 0] = 1e6                                           # 학습 범위 밖 값 → 마지막 구간
     assert np.isfinite(m.predict_proba(Z)).all()
+
+
+def test_deepfm_onnx_matches_torch_and_serving_uses_it(tmp_path):
+    """보너스 3: ONNX 로 내보낸 네트워크가 PyTorch 와 같은 확률을 내고, 랭커 폴더에 model.onnx 가 있으면 서빙이 그걸 쓴다."""
+    pytest.importorskip("onnxruntime")
+    pytest.importorskip("onnx")
+    import joblib
+
+    from app.services import ranker
+    X, y = _data(2000)
+    m = DeepFMClassifier(max_epochs=2, random_state=3).fit(X, y)
+    want = m.predict_proba(X[:300])
+    m.export_onnx(tmp_path / "net.onnx")
+    m.attach_onnx(tmp_path / "net.onnx")
+    assert np.abs(m.predict_proba(X[:300]) - want).max() < 1e-5
+    joblib.dump(m, tmp_path / "m.joblib")                   # 세션은 pickle 되지 않는다
+    assert getattr(joblib.load(tmp_path / "m.joblib"), "_ort", None) is None
+    m.detach_onnx()
+
+    feats = np.zeros((5, len(ranker.FEATURES)), np.float32)
+    feats[:, :4] = X[:5]
+    d = tmp_path / "rk"
+    ranker.save_ranker(str(d), m, ranker.FEATURES[:4], {"model": "deepfm"})
+    p_torch = ranker.predict(str(d), feats)
+    m.export_onnx(d / "model.onnx")
+    (d / "model.joblib").touch()                            # mtime 이 바뀌어야 다시 읽는다 (캐시 키)
+    import os
+    import time
+    os.utime(d / "model.joblib", (time.time() + 5, time.time() + 5))
+    _, _, meta = ranker.load_ranker(str(d))
+    assert meta.get("runtime") == "onnxruntime"
+    assert np.abs(ranker.predict(str(d), feats) - p_torch).max() < 1e-5

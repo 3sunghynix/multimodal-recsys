@@ -224,4 +224,6 @@ def test_stats_analysis_counts_short_recommend_requests(client):
     a = client.get(f"/experiments/{exp['id']}/stats", params={"mde": 0.2, "power": 0.9}).json()["analysis"]
     short = [g for g in a["guardrails"] if g["name"] == "short_response_rate"]
     assert short and short[0]["value"] in (0.0, 1.0)
+    lat = [g for g in a["guardrails"] if g["name"] == "latency_p95"]
+    assert lat and (lat[0]["n"] == 0 or lat[0]["value"] > 0)      # 요청별 latency_ms 가 가드레일로 집계됨
     assert a["sample_size"]["mde_relative"] == 0.2 and a["sample_size"]["power_target"] == 0.9

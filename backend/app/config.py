@@ -57,6 +57,10 @@ class Settings(BaseSettings):
     # 검색 색인 (명세 4-2 FAISS). exact = 전체 상품 점수(numpy), hnsw · ivfpq = FAISS 근사 색인 (services/ann.py).
     # 필터 · global 결합 · faiss 미설치 · 색인 생성 중에는 exact로 대체한다. docker-compose 에서 SEARCH_INDEX 로 덮어쓴다.
     search_index: str = "exact"
+    # 추천 Stage-1 후보 색인 (명세 4-3): exact(전체 점수) · hnsw · ivfpq · flat. 모델 params["candidate_index"] 가 우선 (recommenders/ume.py)
+    candidate_index: str = "exact"
+    # 인기 집계 캐시 초 (recommenders/popularity.py). 0이면 요청마다 집계 (테스트 기본). docker-compose 30
+    popularity_cache_s: float = 0.0
 
 
 settings = Settings()

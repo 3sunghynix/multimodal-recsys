@@ -215,3 +215,24 @@ def test_search_relaxes_when_filter_too_strict(client):
     # 완화돼도 parsed 는 남음 (프론트가 "자동 필터는 적용했지만 결과가 적어 완화함" 안내 가능)
     assert p.get("relaxed") is True
     assert body["total_count"] > 0                       # 완화 덕에 결과가 비지 않음
+
+
+# ─── 명세 경로 GET /api/recommend?user_id=&top_n= (routers/api.py) ─────────────────────
+
+def test_api_recommend_spec_path(client):
+    body = client.get("/api/recommend", params={"user_id": "U1", "top_n": 4}).json()
+    assert body["user_id"] == "U1"                                       # 명세: string, 받은 그대로
+    assert len(body["recommendations"]) == 4
+    assert set(body["pipeline_latency"]) == {"candidate_ms", "ranking_ms", "reranking_ms", "total_ms"}
+    assert set(body["session_context"]) == {"recent_clicks", "session_interest"}
+    same = client.get("/recommend/1?k=4").json()
+    assert [r["product_id"] for r in body["recommendations"]] == [r["product_id"] for r in same["recommendations"]]
+    assert len(client.get("/api/recommend", params={"user_id": "1"}).json()["recommendations"]) == 10   # 기본 N = 10
+    ext = client.get("/api/recommend", params={"user_id": "u0", "top_n": 4}).json()   # 외부 id(source_user_id) 우선
+    assert [r["product_id"] for r in ext["recommendations"]] == [r["product_id"] for r in same["recommendations"]]
+
+
+def test_api_recommend_unknown_user(client):
+    assert client.get("/api/recommend", params={"user_id": "U999999"}).status_code == 404
+    assert client.get("/api/recommend", params={"user_id": "nobody"}).status_code == 404
+    assert client.get("/api/recommend").status_code == 422
