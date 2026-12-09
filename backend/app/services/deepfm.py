@@ -10,6 +10,9 @@ app.services.ranker의 특성(FEATURES, 고객 · 후보 상품 쌍)을 그대�
   FM:   1차 = Σ w[구간], 2차 = ½ · Σ_k ((Σ_f v_fk)² − Σ_f v_fk²)
   Deep: [필드 임베딩 이어 붙임, 표준화한 원래 수치값] → MLP(64, 32, ReLU, dropout) → 1
   출력: σ(bias + 1차 + 2차 + Deep). 손실 = 이진 교차 엔트로피, Adam, 내부 검증 10% 로그손실로 조기 종료.
+
+ONNX (보너스 3): export_onnx(경로)로 네트워크(구간 코드 · 표준화 값 → logit)를 내보낸다. 랭커 폴더에 model.onnx 가 있으면
+services/ranker.py 가 attach_onnx 로 붙여 onnxruntime 으로 추론한다 (전처리는 numpy 그대로). 비교: recsys/ranker_onnx.py.
 """
 from __future__ import annotations
 
@@ -45,6 +48,9 @@ try:
             return self.bias + first + second + deep
 except ImportError:                                                      # torch 없는 환경 (테스트 importorskip)
     _DeepFMNet = None
+
+
+ONNX_FILE = "model.onnx"
 
 
 class DeepFMClassifier(ClassifierMixin, BaseEstimator):
@@ -127,9 +133,37 @@ class DeepFMClassifier(ClassifierMixin, BaseEstimator):
         self.net_.eval()
         return self
 
-    def decision_function(self, X):
+    # ---- ONNX ----
+    def export_onnx(self, path) -> None:
+        """학습된 네트워크를 ONNX 로 (입력 codes int64 (n, F) · dense float32 (n, F), 출력 logit (n,), 행 수 가변)."""
         import torch
+        n_f = self.n_features_in_
+        codes = torch.zeros((2, n_f), dtype=torch.int64) + torch.from_numpy(self.offsets_)[None, :]
+        dense = torch.zeros((2, n_f), dtype=torch.float32)
+        self.net_.eval()
+        torch.onnx.export(self.net_, (codes, dense), str(path), input_names=["codes", "dense"], output_names=["logit"],
+                          dynamic_axes={"codes": {0: "n"}, "dense": {0: "n"}, "logit": {0: "n"}}, opset_version=17)
+
+    def attach_onnx(self, path, threads: int = 1) -> None:
+        """이후 추론을 onnxruntime 으로. 세션은 pickle 하지 않는다 (__getstate__)."""
+        import onnxruntime as ort
+        so = ort.SessionOptions()
+        so.intra_op_num_threads = so.inter_op_num_threads = threads
+        self._ort = ort.InferenceSession(str(path), so, providers=["CPUExecutionProvider"])
+
+    def detach_onnx(self) -> None:
+        self._ort = None
+
+    def __getstate__(self):
+        state = super().__getstate__()
+        state.pop("_ort", None)
+        return state
+
+    def decision_function(self, X):
         codes, dense = self._transform(X)
+        if getattr(self, "_ort", None) is not None:
+            return self._ort.run(None, {"codes": codes, "dense": dense})[0].astype(np.float64)
+        import torch
         with torch.no_grad():
             return self.net_(torch.from_numpy(codes), torch.from_numpy(dense)).numpy()
 

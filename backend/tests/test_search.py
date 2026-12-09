@@ -33,7 +33,7 @@ class FakeImage(FakeText):
         return self.encode(texts)
 
     def encode_image_bytes(self, data):
-        return unit(DIR[data.decode()])               # 업로드 바이트 = 단어 (테스트용)
+        return unit(DIR[data.decode("utf-8", "ignore")])   # 업로드 바이트 = 단어 (테스트용, 앞의 jpeg 표식 바이트는 무시)
 
 
 @pytest.fixture()
@@ -152,3 +152,38 @@ def test_faiss_index_matches_exact(client, monkeypatch):
         assert sorted(round(i["score"], 3) for i in body["items"]) == sorted(round(i["score"], 3) for i in e["items"])
     # 필터가 있으면 정확 방식
     assert client.post("/search", data={"q": "dress", "k": 5, "source": "hm"}).json()["index"] == "exact"
+
+
+# ─── 명세 경로 POST /api/search (routers/api.py): 같은 검색을 JSON · multipart 로 ──────────
+JPEG = bytes([0xFF, 0xD8, 0xFF])              # base64 이미지는 앞 바이트로 형식 확인 → jpeg 표식 + 단어
+
+
+def test_api_search_json_text_image_hybrid(client):
+    import base64
+    r = client.post("/api/search", json={"query": "jeans"})
+    body = r.json()
+    assert r.status_code == 200 and body["search_type"] == "text"
+    assert body["total_count"] == len(body["results"]) == 10            # 명세 기본 K = 10
+    assert "jeans" in body["results"][0]["name"] and set(body["results"][0]) == {"product_id", "name", "score", "price"}
+    b64 = base64.b64encode(JPEG + b"shoes").decode()
+    img = client.post("/api/search", json={"image": b64, "top_k": 3}).json()
+    assert img["search_type"] == "image" and img["total_count"] == 3 and "shoes" in img["results"][0]["name"]
+    hyb = client.post("/api/search", json={"query": "jeans", "image": "data:image/jpeg;base64," + b64,
+                                           "text_weight": 0.1, "top_k": 5}).json()
+    assert hyb["search_type"] == "hybrid" and "shoes" in hyb["results"][0]["name"]
+
+
+def test_api_search_multipart_same_as_internal(client):
+    a = client.post("/api/search", data={"query": "dress", "top_k": 5}).json()
+    b = client.post("/search", data={"q": "dress", "k": 5}).json()
+    assert [x["product_id"] for x in a["results"]] == [x["product_id"] for x in b["results"]]
+    f = client.post("/api/search", data={"top_k": 2}, files={"image": ("q.jpg", b"shoes", "image/jpeg")}).json()
+    assert f["search_type"] == "image" and "shoes" in f["results"][0]["name"]
+
+
+def test_api_search_errors(client):
+    assert client.post("/api/search", json={}).status_code == 422
+    assert client.post("/api/search", json={"query": "dress", "top_k": 0}).status_code == 422
+    assert client.post("/api/search", json={"image": "not base64!"}).status_code == 422
+    import base64
+    assert client.post("/api/search", json={"image": base64.b64encode(b"GIF89a").decode()}).status_code == 415

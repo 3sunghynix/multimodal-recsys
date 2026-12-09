@@ -15,6 +15,7 @@
   hist_len             고객 타워 입력 이력 수 (최대 max_hist)
 """
 import json
+import logging
 from functools import lru_cache
 from pathlib import Path
 
@@ -100,7 +101,15 @@ def _load(path: str, mtime: float):
     import joblib
     d = Path(path)
     meta = json.loads((d / META_FILE).read_text())
-    return joblib.load(d / MODEL_FILE), [FEATURES.index(k) for k in meta["features"]], meta
+    model = joblib.load(d / MODEL_FILE)
+    onnx_path = d / "model.onnx"                                    # DeepFM ONNX (보너스 3, recsys/ranker_onnx.py)
+    if onnx_path.exists() and hasattr(model, "attach_onnx"):
+        try:
+            model.attach_onnx(onnx_path)
+            meta = {**meta, "runtime": "onnxruntime"}
+        except Exception as e:                                      # onnxruntime 없음 · 파일 깨짐 → PyTorch 로 계속
+            logging.getLogger(__name__).warning("랭커 ONNX 사용 실패 (%s): %s — PyTorch 로 추론", onnx_path, e)
+    return model, [FEATURES.index(k) for k in meta["features"]], meta
 
 
 def load_ranker(path: str):
