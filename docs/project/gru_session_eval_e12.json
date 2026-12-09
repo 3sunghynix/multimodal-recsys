@@ -1,0 +1,32 @@
+{
+  "source": "amazon",
+  "modality": "text",
+  "n_items": 95528,
+  "n_eval": 426,
+  "epochs": 12,
+  "hyperparams": {
+    "hidden": 256,
+    "emb_dim": 128,
+    "dropout": 0.1,
+    "lr": 0.0005,
+    "weight_decay": 0.0,
+    "temperature": 0.05,
+    "batch_size": 1024,
+    "epochs": 12,
+    "max_hist": 50,
+    "num_layers": 1,
+    "seed": 42
+  },
+  "gru": {
+    "auc": 0.6084438730308651,
+    "recall_at_50": 0.023474178403755867,
+    "ndcg_at_50": 0.0064850677023863415,
+    "train_s": 39.19244146347046
+  },
+  "mean_baseline": {
+    "auc": 0.6331613798579137,
+    "recall_at_50": 0.03051643192488263,
+    "ndcg_at_50": 0.009380490887835137,
+    "train_s": 6.34146785736084
+  }
+}
