@@ -72,7 +72,7 @@ def env(tmp_path):
         for n in range(6):
             s.add(Event(user_id=uid[1], item_id=iid[10 + n], type="click",
                         created_at=T0 - timedelta(days=1, hours=n), session_id="test_session"))
-        # 등록 모델 = ume (cold_start 교체 대상). popularity · brand_popularity 는 리뷰 #119 후속으로 skip.
+        # 등록 모델 = ume (cold_start 교체 대상). popularity · brand_popularity 는 리뷰 #110 후속 (#124)으로 skip.
         # ume artifact_dirs 비워 두면 서빙 시 인기 폴백이지만, 이력<5 신규 고객은 cold_start 로 라우터에서 먼저 교체.
         s.add(ModelVersion(name="ume", status="active", params={}))
         s.commit()
@@ -112,7 +112,7 @@ def test_user_history_count_excludes_non_history_types(env):
 
 
 def test_history_types_single_source_from_ume():
-    """리뷰 #119 후속: cold_start 는 ume.HISTORY_TYPES 를 함수 안에서 import 해서 쓴다 (중복 제거).
+    """리뷰 #110 후속 (#124): cold_start 는 ume.HISTORY_TYPES 를 함수 안에서 import 해서 쓴다 (중복 제거).
     UME 에만 상수가 있고 cold_start 모듈에는 재선언 없음."""
     from app.recommenders import cold_start
     from app.recommenders.ume import HISTORY_TYPES as UME_HISTORY
@@ -232,7 +232,7 @@ def test_recommend_router_keeps_registered_model_for_user_with_history(env):
     assert body["applied_rule"] == "personalized"
 
 
-# ─── 리뷰 #119 후속 #1: 등록 모델이 인기 계열이면 cold_start 교체 건너뛰기 ──
+# ─── 리뷰 #110 후속 (#124) #1: 등록 모델이 인기 계열이면 cold_start 교체 건너뛰기 ──
 
 def test_cold_start_skipped_when_active_model_is_popularity(env):
     """A/B 로 A=popularity, B=cold_start 돌릴 때 신규 고객이 둘 다 cold_start 받는 문제 방지 — popularity 는 skip."""
@@ -254,7 +254,7 @@ def test_cold_start_skipped_when_active_model_is_popularity(env):
         body = TestClient(app).get(f"/recommend/{ids['users'][0]}?k=5").json()      # 이력 0 신규 고객
     finally:
         app.dependency_overrides.clear()
-    # 등록 모델 popularity → cold_start 교체 안 함 (리뷰 #119 후속). applied_rule=popular 그대로.
+    # 등록 모델 popularity → cold_start 교체 안 함 (리뷰 #110 후속, #124). applied_rule=popular 그대로.
     assert body["history_events"] == 0
     assert body["model"] == "popularity"
     assert body["applied_rule"] == "popular"
