@@ -201,17 +201,16 @@ class RecommendOut(BaseModel):
     items: list[int]                  # recommendations[].product_id 와 같은 순서의 int id 목록
     # Stage-1 후보를 어떻게 뽑았는지: "faiss-ivfpq" 등 = FAISS 색인, "exact" = 전체 점수 (색인 생성 중 · 상품 적음), None = UME 아님
     candidate_index: str | None = None
+    # 신규 사용자 규칙 (팀 요구사항, #110): 이력<5면 cold_start_popular_plus_trending 로 대체.
+    # 라우터가 이 값을 돌려줘서 프론트/시뮬레이터가 "어떤 규칙이 적용됐는지" 즉시 확인 가능.
+    # 값: "personalized" · "popular" · "brand_match" · "cold_start_popular_plus_trending" 등.
+    applied_rule: str | None = None
+    history_events: int | None = None  # 참고: 사용자 이력 이벤트 수 (신규 판정에 쓰인 값)
 
 
 class ApiRecommendOut(RecommendOut):
     """명세 경로 GET /api/recommend 응답. 명세 표의 user_id 는 string — 요청에 받은 문자열 그대로 (내부 경로는 int)."""
     user_id: str
-
-    # 신규 사용자 규칙 (팀 요구사항): 이력<5면 cold_start_popular_plus_trending 로 대체.
-    # 라우터가 이 값을 돌려줘서 프론트/시뮬레이터가 "어떤 규칙이 적용됐는지" 즉시 확인 가능.
-    # 값: "personalized" · "popular" · "brand_match" · "cold_start_popular_plus_trending" 등.
-    applied_rule: str | None = None
-    history_events: int | None = None  # 참고: 사용자 이력 이벤트 수 (신규 판정에 쓰인 값)
 
 
 class ModelVersionIn(BaseModel):

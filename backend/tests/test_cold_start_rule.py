@@ -185,6 +185,26 @@ def test_recommend_router_applies_cold_start_for_new_user(env):
     assert all(r["reason"] == "cold_start_popular_plus_trending" for r in body["recommendations"])
 
 
+def test_api_recommend_alias_keeps_applied_rule(env):
+    """명세 경로 /api/recommend 도 같은 applied_rule · history_events 를 돌려준다.
+    #110 · #111 동시 머지에서 두 필드가 ApiRecommendOut 에만 들어가 /recommend 응답에서 조용히 빠졌고,
+    /api/recommend 는 /recommend 결과를 그대로 감싸서 둘 다 null 이 됐다 (회귀 방지)."""
+    Session, ids = env
+
+    def override():
+        s = Session()
+        try: yield s
+        finally: s.close()
+
+    app.dependency_overrides[app_db.get_db] = override
+    try:
+        body = TestClient(app).get("/api/recommend", params={"user_id": str(ids["users"][0]), "top_n": 5}).json()
+    finally:
+        app.dependency_overrides.clear()
+    assert body["applied_rule"] == "cold_start_popular_plus_trending"
+    assert body["history_events"] == 0
+
+
 def test_recommend_router_keeps_registered_model_for_user_with_history(env):
     """이력 5개 이상인 고객 → 등록 모델 (popularity) 그대로, applied_rule=popular."""
     Session, ids = env

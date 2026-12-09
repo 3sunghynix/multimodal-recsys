@@ -27,6 +27,7 @@ class CatalogIndex:
     cats: np.ndarray | None = None   # (N,) 소분류 (category "대 > 중 > 소"의 마지막, 없으면 "") — 추천 재정렬의 다양성 기준
     variants: np.ndarray | None = None   # (N,) 색상 변형 묶음 키 (services/variants.py, 없으면 "")
     _groups: dict | None = field(default=None, repr=False)
+    _filters: object | None = field(default=None, repr=False)   # 검색 필터 마스크 (services/filter_index.py)
 
     def __len__(self):
         return len(self.ids)
