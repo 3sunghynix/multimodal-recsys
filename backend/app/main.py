@@ -77,8 +77,10 @@ async def lifespan(app: FastAPI):
         try:
             from .db import SessionLocal
             from .services.catalog_index import get_index
+            from .services.filter_index import get_masks
             with SessionLocal() as db:
                 ix = get_index(db)
+                get_masks(db, ix)                           # 검색 필터(색 · 카테고리 · 가격) 마스크도 미리
             if settings.search_index != "exact":            # FAISS 검색 색인도 미리 (services/ann.py)
                 from .services import ann
                 ann.get(ix, settings.search_index, wait=True)
