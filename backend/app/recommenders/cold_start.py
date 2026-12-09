@@ -48,21 +48,19 @@ from ..services.variants import first_per_variant, variant_key
 from .base import Recommender, register
 from .popularity import CACHE_ROWS, _popular_scored, _ranked
 
-# UME.ume.HISTORY_TYPES 와 같은 값 — 라우터 판정이 UME 입력과 일치해야 cold_start 교체가 공정.
-# cross-module 순환 import 방지로 같은 튜플을 여기에도 둔다 (상수라 동기화 필요시 양쪽 수정).
-HISTORY_TYPES = ("purchase", "add_to_cart", "click")
-MIN_HISTORY_EVENTS = 5
-
+MIN_HISTORY_EVENTS = 5                                    # 라우터 분기 임계값 — 이 미만이면 cold_start 교체 후보
 DEFAULTS = {"trending_share": 0.3, "window_days": 7, "session_share": 0.5}
 SESSION_REASON = "cold_start_session_interest"
 
 
 def user_history_count(db: Session, user_id: int) -> int:
-    """UME 고객 벡터 입력과 **같은 범위** — HISTORY_TYPES(purchase·add_to_cart·click) · is_setup 포함.
+    """UME 고객 벡터 입력과 **같은 범위** — ume.HISTORY_TYPES(purchase·add_to_cart·click) · is_setup 포함.
 
     리뷰 #110: is_setup 을 빼면 가상 고객 대부분이 이력 5건 미만이 되어 A/B 실험이 무너진다.
     UME 는 is_setup 구매도 고객 벡터에 쓰므로 판정은 UME 입력과 일치해야 한다.
+    리뷰 #119 후속: 상수를 하나(ume.HISTORY_TYPES)로 두기 위해 함수 안에서 늦게 import — 순환 없음.
     """
+    from .ume import HISTORY_TYPES
     return int(db.scalar(select(func.count(Event.id)).where(
         Event.user_id == user_id,
         Event.type.in_(HISTORY_TYPES),

@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from app import db as app_db
@@ -21,7 +22,8 @@ from app import recommenders
 from app.config import settings
 from app.main import app
 from app.models import Event, Item, ModelVersion, User
-from app.recommenders.cold_start import HISTORY_TYPES, MIN_HISTORY_EVENTS, user_history_count
+from app.recommenders.cold_start import MIN_HISTORY_EVENTS, user_history_count
+from app.recommenders.ume import HISTORY_TYPES
 from app.services.trending import trending_scored, trending_scored_multi
 
 T0 = datetime(2026, 12, 1, 12, 0, 0)       # anchor 를 명시적으로 (테스트 재현)
@@ -70,7 +72,9 @@ def env(tmp_path):
         for n in range(6):
             s.add(Event(user_id=uid[1], item_id=iid[10 + n], type="click",
                         created_at=T0 - timedelta(days=1, hours=n), session_id="test_session"))
-        s.add(ModelVersion(name="popularity", status="active"))
+        # 등록 모델 = ume (cold_start 교체 대상). popularity · brand_popularity 는 리뷰 #119 후속으로 skip.
+        # ume artifact_dirs 비워 두면 서빙 시 인기 폴백이지만, 이력<5 신규 고객은 cold_start 로 라우터에서 먼저 교체.
+        s.add(ModelVersion(name="ume", status="active", params={}))
         s.commit()
         ids_struct = {"items": iid, "users": uid}
     return Session, ids_struct
@@ -107,10 +111,13 @@ def test_user_history_count_excludes_non_history_types(env):
         assert user_history_count(s, u) == 1          # click 1 개만 (HISTORY_TYPES)
 
 
-def test_history_types_matches_ume():
-    """cold_start.HISTORY_TYPES 와 ume.HISTORY_TYPES 가 같아야 (판정 == UME 입력)."""
+def test_history_types_single_source_from_ume():
+    """리뷰 #119 후속: cold_start 는 ume.HISTORY_TYPES 를 함수 안에서 import 해서 쓴다 (중복 제거).
+    UME 에만 상수가 있고 cold_start 모듈에는 재선언 없음."""
+    from app.recommenders import cold_start
     from app.recommenders.ume import HISTORY_TYPES as UME_HISTORY
-    assert HISTORY_TYPES == UME_HISTORY
+    assert HISTORY_TYPES == UME_HISTORY == ("purchase", "add_to_cart", "click")
+    assert not hasattr(cold_start, "HISTORY_TYPES")                # 모듈 상수로 더는 노출 안 함
 
 
 # ─── 트렌딩 — 데이터셋별 anchor (리뷰 #110 수정) ───────────────────────────
@@ -206,7 +213,7 @@ def test_api_recommend_alias_keeps_applied_rule(env):
 
 
 def test_recommend_router_keeps_registered_model_for_user_with_history(env):
-    """이력 5개 이상인 고객 → 등록 모델 (popularity) 그대로, applied_rule=popular."""
+    """이력 5개 이상인 고객 → 등록 모델 (ume) 그대로, applied_rule=personalized."""
     Session, ids = env
 
     def override():
@@ -219,9 +226,64 @@ def test_recommend_router_keeps_registered_model_for_user_with_history(env):
         body = TestClient(app).get(f"/recommend/{ids['users'][1]}?k=5").json()
     finally:
         app.dependency_overrides.clear()
-    assert body["applied_rule"] == "popular"
     assert body["history_events"] >= MIN_HISTORY_EVENTS
+    assert body["model"] == "ume"
+    # ume 가 artifact 없어 인기 폴백 → recommender.fallback_reason="popular". applied_rule 은 등록 모델 라벨.
+    assert body["applied_rule"] == "personalized"
+
+
+# ─── 리뷰 #119 후속 #1: 등록 모델이 인기 계열이면 cold_start 교체 건너뛰기 ──
+
+def test_cold_start_skipped_when_active_model_is_popularity(env):
+    """A/B 로 A=popularity, B=cold_start 돌릴 때 신규 고객이 둘 다 cold_start 받는 문제 방지 — popularity 는 skip."""
+    Session, ids = env
+
+    with Session() as s:
+        for mv in s.scalars(select(ModelVersion)).all():
+            mv.status = "candidate"
+        s.add(ModelVersion(name="popularity", status="active", params={}))
+        s.commit()
+
+    def override():
+        s = Session()
+        try: yield s
+        finally: s.close()
+
+    app.dependency_overrides[app_db.get_db] = override
+    try:
+        body = TestClient(app).get(f"/recommend/{ids['users'][0]}?k=5").json()      # 이력 0 신규 고객
+    finally:
+        app.dependency_overrides.clear()
+    # 등록 모델 popularity → cold_start 교체 안 함 (리뷰 #119 후속). applied_rule=popular 그대로.
+    assert body["history_events"] == 0
     assert body["model"] == "popularity"
+    assert body["applied_rule"] == "popular"
+    assert all(r["reason"] == "popular" for r in body["recommendations"])
+
+
+def test_cold_start_skipped_when_active_model_is_brand_popularity(env):
+    """brand_popularity 도 같은 이유로 skip (A/B 설계 보호)."""
+    Session, ids = env
+
+    with Session() as s:
+        for mv in s.scalars(select(ModelVersion)).all():
+            mv.status = "candidate"
+        s.add(ModelVersion(name="brand_popularity", status="active", params={"top_brands": 2}))
+        s.commit()
+
+    def override():
+        s = Session()
+        try: yield s
+        finally: s.close()
+
+    app.dependency_overrides[app_db.get_db] = override
+    try:
+        body = TestClient(app).get(f"/recommend/{ids['users'][0]}?k=5").json()
+    finally:
+        app.dependency_overrides.clear()
+    assert body["history_events"] == 0
+    assert body["model"] == "brand_popularity"
+    assert body["applied_rule"] == "brand_match"              # cold_start 로 안 바뀜
 
 
 def test_setup_history_counts_so_ab_customers_hit_personalized(env):
@@ -250,7 +312,7 @@ def test_setup_history_counts_so_ab_customers_hit_personalized(env):
         app.dependency_overrides.clear()
     # 5개 이력이 세졌으니 cold_start 로 안 떨어짐 — A/B 가상 고객 보호 (리뷰 #110 #2)
     assert body["history_events"] == 5
-    assert body["applied_rule"] == "popular"                          # 등록 모델 popularity 그대로
+    assert body["applied_rule"] == "personalized"                     # 등록 모델 ume 그대로 (fixture 변경 반영)
 
 
 def test_cold_start_mixes_popular_and_trending(env):
