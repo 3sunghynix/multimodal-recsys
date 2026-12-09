@@ -81,6 +81,9 @@ async def lifespan(app: FastAPI):
             with SessionLocal() as db:
                 ix = get_index(db)
                 get_masks(db, ix)                           # 검색 필터(색 · 카테고리 · 가격) 마스크도 미리
+                if settings.popularity_cache_s > 0:         # 신규 고객 추천 집계 (인기 · 트렌딩 · dataset_end 캐시)도 미리
+                    from .recommenders import get as get_recommender
+                    get_recommender("cold_start", {}).recommend_scored(db, 0, settings.default_k)
             if settings.search_index != "exact":            # FAISS 검색 색인도 미리 (services/ann.py)
                 from .services import ann
                 ann.get(ix, settings.search_index, wait=True)

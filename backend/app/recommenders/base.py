@@ -29,6 +29,9 @@ class Recommender:
     timings: dict | None = None
     # 추천 요청의 클라이언트 세션 id (GET /recommend?session_id=). 세션 반영 모델(UME)이 현재 세션을 찾을 때 쓴다.
     session_id: str | None = None
+    # 상품별 reason 덮어쓰기 {item_id: reason} — 한 응답 안에서 근거가 다른 상품이 섞일 때 (cold_start 세션 관심 상품).
+    # recommend_scored 가 인스턴스에 채운다. 없으면 모든 상품이 모델 reason.
+    item_reasons: dict | None = None
 
     def __init__(self, params: dict | None = None):
         self.params = params or {}

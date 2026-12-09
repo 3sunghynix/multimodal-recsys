@@ -20,10 +20,19 @@
     상위 k 자리를 `trending_share` (기본 0.3 = 30%) 만큼 트렌딩, 나머지는 인기. 중복 상품은 인기
     쪽 우선. 트렌딩 후보가 부족하면 인기로 채운다.
 
+세션 반영 (데모 시나리오 4절: 신규 고객 → 클릭 → 추천 변화)
+    이력이 5건 미만이어도 현재 세션 클릭이 있으면 (services/session.session_click_ids, 요청 session_id 우선)
+    세션 관심 소분류 (session_interest — 응답 session_interest 와 같은 값) 의 인기 상품을 앞 `session_share`
+    (기본 0.5) 자리에 둔다. 후보는 인기 집계 상위 CACHE_ROWS (popularity._ranked, 캐시 공유) 안에서 고르고,
+    방금 클릭한 상품 자체는 목록 전체에서 뺀다. 그 소분류 상품이 모자라면 남은 자리는 원래 인기 + 트렌딩. 해당 상품의 reason 은
+    `cold_start_session_interest` (item_reasons). UME 의 세션 반영 (고객 벡터 혼합) 과 달리 이력 벡터가 없으므로
+    소분류 규칙으로 한다.
+
 파라미터
     MIN_HISTORY_EVENTS : 몇 개 미만이면 신규 판정 (기본 5, 라우터와 라이브러리가 **같은 상수** 참조).
     trending_share     : 0 ~ 1, k 중 트렌딩 비율 (기본 0.3).
     window_days        : 트렌딩 윈도우 (기본 7, services/trending.py).
+    session_share      : 0 ~ 1, 세션 클릭이 있을 때 k 중 세션 관심 소분류 비율 (기본 0.5, 0 이면 끔).
 
 점수 의미
     인기 상품 score = 이벤트 가중치 합계. 트렌딩 상품 score = growth (recent − prior).
@@ -34,16 +43,18 @@ from __future__ import annotations
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..models import Event
+from ..models import Event, Item
+from ..services.variants import first_per_variant, variant_key
 from .base import Recommender, register
-from .popularity import _popular_scored
+from .popularity import CACHE_ROWS, _popular_scored, _ranked
 
 # UME.ume.HISTORY_TYPES 와 같은 값 — 라우터 판정이 UME 입력과 일치해야 cold_start 교체가 공정.
 # cross-module 순환 import 방지로 같은 튜플을 여기에도 둔다 (상수라 동기화 필요시 양쪽 수정).
 HISTORY_TYPES = ("purchase", "add_to_cart", "click")
 MIN_HISTORY_EVENTS = 5
 
-DEFAULTS = {"trending_share": 0.3, "window_days": 7}
+DEFAULTS = {"trending_share": 0.3, "window_days": 7, "session_share": 0.5}
+SESSION_REASON = "cold_start_session_interest"
 
 
 def user_history_count(db: Session, user_id: int) -> int:
@@ -58,6 +69,29 @@ def user_history_count(db: Session, user_id: int) -> int:
     )) or 0)
 
 
+def _leaf(category: str | None) -> str:
+    return (category or "").split(">")[-1].strip()
+
+
+def session_interest_scored(db: Session, leaf: str, n: int, exclude: set[int],
+                            per_variant: int | None = 1) -> list[tuple[int, float]]:
+    """소분류 leaf 의 인기 상품 n개 (id, 이벤트 가중치 합). 인기 집계 상위 CACHE_ROWS 안에서 고른다."""
+    if n <= 0 or not leaf:
+        return []
+    pool = [(i, s) for i, s in _ranked(db, None, CACHE_ROWS) if i not in exclude]
+    if not pool:
+        return []
+    meta = {r.id: r for r in db.execute(select(Item.id, Item.category, Item.source, Item.source_item_id)
+                                        .where(Item.id.in_([i for i, _ in pool])))}
+    hits = [(i, s) for i, s in pool if i in meta and _leaf(meta[i].category) == leaf]
+    if per_variant and hits:
+        score_of = dict(hits)
+        keep = first_per_variant([i for i, _ in hits],
+                                 [variant_key(meta[i].source, meta[i].source_item_id) for i, _ in hits], n, per_variant)
+        hits = [(i, score_of[i]) for i in keep]
+    return hits[:n]
+
+
 @register
 class ColdStart(Recommender):
     """인기 상품 + 트렌딩 상품 섞기. 신규 사용자용."""
@@ -69,13 +103,27 @@ class ColdStart(Recommender):
         return [i for i, _ in self.recommend_scored(db, user_id, k)]
 
     def recommend_scored(self, db, user_id, k):
+        from ..services.session import session_click_ids, session_interest
         from ..services.trending import trending_scored_multi
         p = {**DEFAULTS, **self.params}
+        self.item_reasons = {}
+        # 세션 반영: 현재 세션 클릭의 관심 소분류 인기 상품을 앞자리에 (모듈 docstring '세션 반영').
+        sess: list[tuple[int, float]] = []
+        clicks: list[int] = []
+        sess_share = max(0.0, min(1.0, float(p["session_share"] or 0.0)))
+        if sess_share > 0:
+            clicks = session_click_ids(db, user_id, session_id=self.session_id)
+            leaf = session_interest(db, clicks)
+            if leaf:
+                sess = session_interest_scored(db, leaf, int(round(k * sess_share)), set(clicks))
+                self.item_reasons = {i: SESSION_REASON for i, _ in sess}
+        sess_ids = {i for i, _ in sess} | set(clicks)                # 방금 클릭한 상품은 목록 어디에도 다시 넣지 않는다
+        k_rest = k - len(sess)
         share = max(0.0, min(1.0, float(p["trending_share"])))
-        n_trend = int(round(k * share))
-        n_pop = k - n_trend
-        pop = _popular_scored(db, n_pop)
-        pop_ids = {i for i, _ in pop}
+        n_trend = int(round(k_rest * share))
+        n_pop = k_rest - n_trend
+        pop = _popular_scored(db, n_pop, exclude=tuple(sess_ids)) if n_pop > 0 else []
+        pop_ids = {i for i, _ in pop} | sess_ids
         # 데이터셋별 anchor 로 trending — 적재 시점 다른 데이터셋도 공정 (리뷰 #110).
         trend = trending_scored_multi(db, n_trend, window_days=int(p["window_days"]),
                                       exclude=tuple(pop_ids))
@@ -83,5 +131,5 @@ class ColdStart(Recommender):
         if len(trend) < n_trend:
             extra = _popular_scored(db, n_trend - len(trend), exclude=tuple(pop_ids | {i for i, _ in trend}))
             trend = trend + extra
-        # 섞기: 인기 먼저 → 그 뒤 트렌딩 (신규 사용자에게 "안전한 인기 먼저, 그 뒤 '뜨고 있는 것'").
-        return (pop + trend)[:k]
+        # 섞기: (세션 관심 →) 인기 → 트렌딩 (신규 사용자에게 "안전한 인기 먼저, 그 뒤 '뜨고 있는 것'").
+        return (sess + pop + trend)[:k]
