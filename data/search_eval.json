@@ -1,0 +1,895 @@
+{
+  "kind": "search_eval_v1",
+  "source": "hm+amazon",
+  "split": "keyword_rules_40q",
+  "evaluation_id": "service_vs_bm25_20261209",
+  "k": 10,
+  "seed": 42,
+  "n_queries": 40,
+  "targets": {
+    "mrr@10": 0.55,
+    "ndcg@10": 0.5
+  },
+  "relevance": "keyword rules (binary): 상품 제목 · 설명 · 카테고리가 질의 규칙을 모두 만족 (scripts/eval_search_filter.QUERIES). NDCG의 IDCG는 카탈로그 전체 정답 수 기준 (min(정답 수, 10)). 단어 일치 판정이라 BM25에 유리하고, Query Understanding 필터가 정답 규칙과 같은 단어(색 · 종류)를 걸러 서비스 MRR · P@10을 높이는 효과도 있다.",
+  "relevant_per_query": {
+    "min": 29,
+    "median": 3733.0,
+    "under_10": 0
+  },
+  "systems": {
+    "bm25": {
+      "mrr@10": 0.9625,
+      "ndcg@10": 0.9724,
+      "p@10": 0.98
+    },
+    "service": {
+      "mrr@10": 0.9583,
+      "ndcg@10": 0.9116,
+      "p@10": 0.91
+    }
+  },
+  "diff_service_minus_bm25": {
+    "mrr@10": {
+      "diff": -0.0042,
+      "ci95": [
+        -0.0667,
+        0.0625
+      ]
+    },
+    "ndcg@10": {
+      "diff": -0.0607,
+      "ci95": [
+        -0.1279,
+        -0.0028
+      ]
+    },
+    "p@10": {
+      "diff": -0.07,
+      "ci95": [
+        -0.135,
+        -0.0175
+      ]
+    }
+  },
+  "relative_vs_bm25": {
+    "mrr@10": -0.0044,
+    "ndcg@10": -0.0625,
+    "p@10": -0.0714
+  },
+  "meets_target": {
+    "mrr@10": true,
+    "ndcg@10": true
+  },
+  "per_query": [
+    {
+      "query": "검은색 원피스",
+      "query_en": "black dress",
+      "n_relevant": 3989,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 0.3333333333333333,
+        "ndcg@10": 0.3183191637810562,
+        "p@10": 0.4,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "여름 꽃무늬 원피스",
+      "query_en": "summer floral dress",
+      "n_relevant": 3356,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 0.5,
+        "ndcg@10": 0.7065443116025597,
+        "p@10": 0.8,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "흰색 티셔츠",
+      "query_en": "white t-shirt",
+      "n_relevant": 1692,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 0.5,
+        "ndcg@10": 0.21222636597291458,
+        "p@10": 0.2,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "청자켓",
+      "query_en": "denim jacket",
+      "n_relevant": 3840,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "하이웨이스트 청바지",
+      "query_en": "high waist jeans",
+      "n_relevant": 17583,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "남성 러닝화",
+      "query_en": "men's running shoes",
+      "n_relevant": 18445,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "앵클 부츠",
+      "query_en": "ankle boots",
+      "n_relevant": 9871,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "샌들",
+      "query_en": "sandals",
+      "n_relevant": 6189,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "울 스웨터",
+      "query_en": "wool sweater",
+      "n_relevant": 16408,
+      "bm25": {
+        "mrr@10": 0.5,
+        "ndcg@10": 0.7799082337019198,
+        "p@10": 0.9,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "가디건",
+      "query_en": "cardigan",
+      "n_relevant": 3522,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "후드티",
+      "query_en": "hoodie",
+      "n_relevant": 5008,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "겨울 코트",
+      "query_en": "winter coat",
+      "n_relevant": 8417,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "블레이저",
+      "query_en": "blazer",
+      "n_relevant": 1526,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "린넨 셔츠",
+      "query_en": "linen shirt",
+      "n_relevant": 811,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "치마",
+      "query_en": "skirt",
+      "n_relevant": 10558,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "반바지",
+      "query_en": "shorts",
+      "n_relevant": 25634,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "요가 레깅스",
+      "query_en": "yoga leggings",
+      "n_relevant": 10754,
+      "bm25": {
+        "mrr@10": 0.5,
+        "ndcg@10": 0.7799082337019198,
+        "p@10": 0.9,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "스포츠 브라",
+      "query_en": "sports bra",
+      "n_relevant": 4076,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 0.8611375561264454,
+        "p@10": 0.9,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "수영복",
+      "query_en": "swimsuit",
+      "n_relevant": 6399,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "잠옷",
+      "query_en": "pajamas",
+      "n_relevant": 11893,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "양말",
+      "query_en": "socks",
+      "n_relevant": 5212,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "가죽 벨트",
+      "query_en": "leather belt",
+      "n_relevant": 1007,
+      "bm25": {
+        "mrr@10": 0.5,
+        "ndcg@10": 0.7799082337019198,
+        "p@10": 0.9,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "faiss-hnsw",
+        "filtered": false
+      }
+    },
+    {
+      "query": "야구 모자",
+      "query_en": "baseball hat",
+      "n_relevant": 36499,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "faiss-hnsw",
+        "filtered": false
+      }
+    },
+    {
+      "query": "실크 스카프",
+      "query_en": "silk scarf",
+      "n_relevant": 1628,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "faiss-hnsw",
+        "filtered": false
+      }
+    },
+    {
+      "query": "핸드백",
+      "query_en": "handbag",
+      "n_relevant": 9918,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 0.8611375561264454,
+        "p@10": 0.9,
+        "n": 10,
+        "index": "faiss-hnsw",
+        "filtered": false
+      }
+    },
+    {
+      "query": "아동 티셔츠",
+      "query_en": "kids t-shirt",
+      "n_relevant": 10838,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 0.905211635630449,
+        "p@10": 0.9,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 0.7827392871477701,
+        "p@10": 0.8,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "스트라이프 셔츠",
+      "query_en": "striped shirt",
+      "n_relevant": 2149,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "빨간 원피스",
+      "query_en": "red dress",
+      "n_relevant": 1265,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 0.47479014188018454,
+        "p@10": 0.4,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "체크 셔츠",
+      "query_en": "plaid shirt",
+      "n_relevant": 3626,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "패딩 조끼",
+      "query_en": "puffer vest",
+      "n_relevant": 620,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "와이드 팬츠",
+      "query_en": "wide leg pants",
+      "n_relevant": 3286,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "트렌치코트",
+      "query_en": "trench coat",
+      "n_relevant": 441,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "카고 바지",
+      "query_en": "cargo pants",
+      "n_relevant": 1128,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "미니 원피스",
+      "query_en": "mini dress",
+      "n_relevant": 10818,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 0.9266360779006398,
+        "p@10": 0.9,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "로퍼",
+      "query_en": "loafers",
+      "n_relevant": 1261,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "백팩",
+      "query_en": "backpack",
+      "n_relevant": 1057,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 0.9266360779006398,
+        "p@10": 0.9,
+        "n": 10,
+        "index": "faiss-hnsw",
+        "filtered": false
+      }
+    },
+    {
+      "query": "버킷햇",
+      "query_en": "bucket hat",
+      "n_relevant": 360,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "faiss-hnsw",
+        "filtered": false
+      }
+    },
+    {
+      "query": "트위드 자켓",
+      "query_en": "tweed jacket",
+      "n_relevant": 29,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 0.7885497208855956,
+        "p@10": 0.7,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 0.4690000933206748,
+        "p@10": 0.3,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "벨벳 원피스",
+      "query_en": "velvet dress",
+      "n_relevant": 322,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 0.7877736340270853,
+        "p@10": 0.8,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    },
+    {
+      "query": "코듀로이 바지",
+      "query_en": "corduroy pants",
+      "n_relevant": 276,
+      "bm25": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10
+      },
+      "service": {
+        "mrr@10": 1.0,
+        "ndcg@10": 1.0,
+        "p@10": 1.0,
+        "n": 10,
+        "index": "exact",
+        "filtered": true
+      }
+    }
+  ],
+  "failed": [],
+  "provenance": {
+    "command": "python -m scripts.search_baseline_eval --base http://api:8000 --latency --out /data/search_eval.json",
+    "created_at": "2026-12-09T00:28:15+00:00",
+    "catalog_items": 106825,
+    "base_url": "http://api:8000",
+    "bm25": {
+      "k1": 1.2,
+      "b": 0.75,
+      "fields": [
+        "title",
+        "description",
+        "category"
+      ],
+      "query": "한국어 원문 토큰 + translate_ko 사전 번역 토큰",
+      "tokenizer": "[a-z0-9]+|[가-힣]+"
+    },
+    "bootstrap": {
+      "resamples": 10000,
+      "seed": 42,
+      "unit": "query"
+    }
+  },
+  "latency": {
+    "warmup": 10,
+    "calls": 100,
+    "server_p95_ms": 486.0,
+    "client_p95_ms": 488.1,
+    "server_p50_ms": 274.9,
+    "target_p95_ms": 200,
+    "index_used": {
+      "exact": 88,
+      "faiss-hnsw": 12
+    },
+    "by_filter": {
+      "filtered": {
+        "calls": 88,
+        "p50_ms": 282.0,
+        "p95_ms": 701.8
+      },
+      "unfiltered": {
+        "calls": 12,
+        "p50_ms": 78.9,
+        "p95_ms": 153.8
+      }
+    },
+    "slowest_queries_median_ms": [
+      [
+        "빨간 원피스",
+        995.0
+      ],
+      [
+        "검은색 원피스",
+        907.5
+      ],
+      [
+        "아동 티셔츠",
+        458.2
+      ],
+      [
+        "흰색 티셔츠",
+        444.6
+      ],
+      [
+        "스트라이프 셔츠",
+        399.8
+      ]
+    ],
+    "condition": "single request, sequential, same machine as api"
+  }
+}
