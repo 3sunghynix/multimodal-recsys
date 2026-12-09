@@ -23,15 +23,16 @@ from .translate_ko import GLOSSARY
 
 # ── 색상 ──────────────────────────────────────────────────────────────
 # GLOSSARY 의 색 섹션 영어 값. 단어 경계 매칭 (Item.title + description).
-_COLOR_EN = {
+# 공개 이름: services/filter_index.py 가 이 어휘 전체로 상품 마스크를 미리 만든다 (COLOR_TERMS · CATEGORY_TERMS · term_re).
+COLOR_TERMS = {
     "black", "white", "red", "blue", "navy", "gray", "beige", "brown", "green",
     "yellow", "pink", "purple", "khaki", "ivory", "orange", "gold", "silver",
     "light blue",
 }
-COLOR_MAP: dict[str, str] = {ko: en for ko, en in GLOSSARY.items() if en in _COLOR_EN}
+COLOR_MAP: dict[str, str] = {ko: en for ko, en in GLOSSARY.items() if en in COLOR_TERMS}
 
 # ── 카테고리 (상품 종류) ──────────────────────────────────────────────
-_CATEGORY_EN = {
+CATEGORY_TERMS = {
     # 상의
     "dress", "t-shirt", "shirt", "blouse", "knit sweater", "sweater", "cardigan",
     "hoodie", "sweatshirt", "polo", "top", "tank top", "crop top",
@@ -47,7 +48,7 @@ _CATEGORY_EN = {
     "shoes", "sneakers", "running shoes", "dress shoes", "loafers", "boots",
     "sandals", "slippers", "heels", "flats", "slip-on",
 }
-CATEGORY_MAP: dict[str, str] = {ko: en for ko, en in GLOSSARY.items() if en in _CATEGORY_EN}
+CATEGORY_MAP: dict[str, str] = {ko: en for ko, en in GLOSSARY.items() if en in CATEGORY_TERMS}
 
 # ── 카테고리 동의어 ──────────────────────────────────────────────────
 # 상품 제목 표기 다양성 대응. GLOSSARY 는 번역용(한 → 영 1:1) 이라 "슬랙스 → slacks trousers"
@@ -193,7 +194,7 @@ def has_filters(parsed: dict) -> bool:
 # 부분 문자열 "red" 는 "shredded"·"Fred" 도 잡는다. 부분 문자열은 빠른 사전 거름으로만 쓰고,
 # 실제 포함 판정은 Python `\b` 정규식으로 한다.
 @lru_cache(maxsize=1024)
-def _term_re(term: str) -> re.Pattern:
+def term_re(term: str) -> re.Pattern:
     r"""\bterm\b, 대소문자 무시, 캐시. 하이픈 포함 어휘(t-shirt, slip-on)도 안전."""
     # `\b` 는 word-char(\w) 경계. "t-shirt" 는 `\bt-shirt\b` 로 OK.
     return re.compile(rf"\b{re.escape(term)}\b", re.I)
@@ -201,7 +202,7 @@ def _term_re(term: str) -> re.Pattern:
 
 def term_matches(text: str | None, term: str) -> bool:
     """`text` 에 `term` 이 단어 경계로 나오면 True. None/빈 문자열 → False."""
-    return bool(text and _term_re(term).search(text))
+    return bool(text and term_re(term).search(text))
 
 
 def item_matches_filters(parsed: dict, title: str | None,

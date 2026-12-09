@@ -11,7 +11,8 @@
   가격:     SQL 비교와 같음 (가격 없는 상품은 가격 조건에 걸리지 않음)
 
 마스크는 색인 객체에 붙어 있어서 카탈로그가 바뀌어 색인을 다시 만들면 함께 다시 만들어진다.
-규모: 단어 약 90개 × 상품 10만 × 1바이트 ≈ 10MB. 만드는 데 수 초 — 서버 시작 때 색인과 함께 미리 만든다.
+규모: 단어 약 90개 × 상품 10만 × 1바이트 ≈ 10MB. 만드는 데 약 8초 — 서버 시작 때 색인과 함께 미리 만든다.
+그 전에 필터 질의가 오면 마스크가 다 만들어질 때까지 기다린다 (서버 시작 직후만, 한 번).
 """
 import threading
 
@@ -21,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Item
 from .catalog_index import CatalogIndex
-from .query_parser import _CATEGORY_EN, _COLOR_EN, _term_re, get_category_terms
+from .query_parser import CATEGORY_TERMS, COLOR_TERMS, get_category_terms, term_re
 
 _lock = threading.Lock()
 
@@ -55,16 +56,38 @@ class FilterMasks:
 
 def _hits(texts: list[str], term: str) -> np.ndarray:
     """소문자 텍스트 목록에서 term이 단어 경계로 나오는 위치. 부분 문자열 검사(C 속도)로 먼저 거르고 정규식은 후보에만."""
-    t, rx = term.lower(), _term_re(term)
+    t, rx = term.lower(), term_re(term)
     return np.fromiter((t in s and rx.search(s) is not None for s in texts), bool, count=len(texts))
 
 
+SCAN_CHUNK = 5000
+
+
 def _scan(db: Session, ix: CatalogIndex, fm: FilterMasks, colors, cat_terms, with_price: bool) -> None:
-    """상품 텍스트를 한 번 읽어 주어진 단어들의 마스크를 채운다. 색인에 없는 상품(임베딩 없음)은 건너뛴다."""
+    """상품 텍스트를 한 번 읽어 주어진 단어들의 마스크를 채운다. 색인에 없는 상품(임베딩 없음)은 건너뛴다.
+    SCAN_CHUNK개씩 판정하고 버려서, 제목 · 설명 전체(약 95MB)의 소문자 사본을 한꺼번에 들고 있지 않는다."""
     pos_of = {int(i): p for p, i in enumerate(ix.ids.tolist())}
+    for c in colors:
+        fm.color[c] = np.zeros(fm.n, bool)
+    for t in cat_terms:
+        fm.cat[t] = np.zeros(fm.n, bool)
     pos, color_txt, cat_txt, prices = [], [], [], []
+
+    def flush():
+        if not pos:
+            return
+        idx = np.asarray(pos, np.int64)
+        if with_price:
+            fm.price[idx] = prices
+        for c in colors:
+            fm.color[c][idx] = _hits(color_txt, c)
+        for t in cat_terms:
+            fm.cat[t][idx] = _hits(cat_txt, t)
+        for buf in (pos, color_txt, cat_txt, prices):
+            buf.clear()
+
     stmt = select(Item.id, Item.title, Item.description, Item.category, Item.price)
-    for iid, title, desc, cat, price in db.execute(stmt.execution_options(yield_per=5000)):
+    for iid, title, desc, cat, price in db.execute(stmt.execution_options(yield_per=SCAN_CHUNK)):
         p = pos_of.get(iid)
         if p is None:
             continue
@@ -75,17 +98,9 @@ def _scan(db: Session, ix: CatalogIndex, fm: FilterMasks, colors, cat_terms, wit
         if cat_terms:
             cat_txt.append(f"{title}\n{(cat or '').lower()}")
         prices.append(np.nan if price is None else float(price))
-    pos = np.asarray(pos, np.int64)
-    if with_price:
-        fm.price[pos] = prices
-    for c in colors:
-        m = np.zeros(fm.n, bool)
-        m[pos] = _hits(color_txt, c)
-        fm.color[c] = m
-    for t in cat_terms:
-        m = np.zeros(fm.n, bool)
-        m[pos] = _hits(cat_txt, t)
-        fm.cat[t] = m
+        if len(pos) >= SCAN_CHUNK:
+            flush()
+    flush()
 
 
 def get_masks(db: Session, ix: CatalogIndex, parsed: dict | None = None) -> FilterMasks:
@@ -94,8 +109,8 @@ def get_masks(db: Session, ix: CatalogIndex, parsed: dict | None = None) -> Filt
         fm = ix._filters
         if fm is None:
             fm = FilterMasks(len(ix))
-            cat_terms = sorted({t for c in _CATEGORY_EN for t in get_category_terms(c)})
-            _scan(db, ix, fm, sorted(_COLOR_EN), cat_terms, with_price=True)
+            cat_terms = sorted({t for c in CATEGORY_TERMS for t in get_category_terms(c)})
+            _scan(db, ix, fm, sorted(COLOR_TERMS), cat_terms, with_price=True)
             ix._filters = fm
         if parsed:
             colors = [c for c in parsed.get("colors", []) if c not in fm.color]

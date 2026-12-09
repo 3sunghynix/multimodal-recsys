@@ -68,3 +68,18 @@ def test_masks_built_once_per_index(db):
     fm = filter_index.get_masks(db, ix)
     assert filter_index.get_masks(db, ix, parse("검정 드레스")) is fm
     assert len(fm.price) == len(ix) == len(ROWS)           # 임베딩 없는 상품은 색인 밖
+
+
+def test_masks_same_when_scanned_in_small_chunks(db, monkeypatch):
+    """#115 리뷰: 메모리를 아끼려고 SCAN_CHUNK개씩 판정 — 청크 경계가 있어도 결과가 같다."""
+    ix = catalog_index.get_index(db)
+    whole = filter_index.get_masks(db, ix)
+    monkeypatch.setattr(filter_index, "SCAN_CHUNK", 3)
+    ix._filters = None
+    chunked = filter_index.get_masks(db, ix)
+    assert chunked is not whole
+    np.testing.assert_array_equal(chunked.price, whole.price)
+    for t in whole.color:
+        assert chunked.color[t].tolist() == whole.color[t].tolist()
+    for t in whole.cat:
+        assert chunked.cat[t].tolist() == whole.cat[t].tolist()
