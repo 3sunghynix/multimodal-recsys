@@ -1,0 +1,85 @@
+{
+ "run_ids": [
+  "ab6k-1130"
+ ],
+ "source": "hm",
+ "impressions_all": 300000,
+ "impressions_source": 155008,
+ "clicks_source": 7404,
+ "users": 3504,
+ "ctr_by_variant": {
+  "A": 0.049,
+  "B": 0.0376
+ },
+ "A_click_prediction": {
+  "train_impressions": 123892,
+  "train_clicks": 5953,
+  "test_impressions": 31116,
+  "test_clicks": 1451,
+  "val_auc": 0.502,
+  "features": [
+   "s_text",
+   "s_image",
+   "rule_rank",
+   "pop_z",
+   "brand_match",
+   "bought_n",
+   "variant_bought",
+   "cat_share",
+   "price_gap",
+   "hist_len"
+  ],
+  "auc": {
+   "served": 0.5095,
+   "rule": 0.4952,
+   "impression": 0.5182,
+   "purchase_ranker": 0.4969
+  },
+  "ndcg@10": {
+   "served": 0.525,
+   "rule": 0.5059,
+   "impression": 0.5211,
+   "purchase_ranker": 0.5036
+  },
+  "test_requests_with_click": 1059,
+  "impression_minus": {
+   "served": {
+    "diff": -0.0038,
+    "ci95": [
+     -0.0131,
+     0.0058
+    ]
+   },
+   "rule": {
+    "diff": 0.0152,
+    "ci95": [
+     -0.0029,
+     0.0343
+    ]
+   },
+   "purchase_ranker": {
+    "diff": 0.0175,
+    "ci95": [
+     -0.001,
+     0.0358
+    ]
+   }
+  }
+ },
+ "B_purchase_transfer": {
+  "eval_users": 5000,
+  "purchase_train_rows": 254494,
+  "impression_rows": 155008,
+  "val_auc": {
+   "purchase": 0.7664,
+   "impression": 0.5092,
+   "mixed": 0.7185
+  },
+  "map@12": {
+   "rule": 0.04211,
+   "purchase": 0.05058,
+   "impression": 0.00417,
+   "mixed": 0.04963
+  }
+ }
+}

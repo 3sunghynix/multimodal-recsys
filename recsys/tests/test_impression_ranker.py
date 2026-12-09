@@ -1,0 +1,32 @@
+"""노출 후 비클릭 랭커 실험 (recsys.impression_ranker)의 요청별 클릭 NDCG.
+서빙 DB 구조(backend/app)가 필요해 api 컨테이너에서 돈다 (test_retrain.py와 같은 방법)."""
+import numpy as np
+import pandas as pd
+import pytest
+
+pytest.importorskip("app.db")
+pytest.importorskip("torch")
+
+from recsys.impression_ranker import ndcg_per_request  # noqa: E402
+
+
+def _df(rows):
+    return pd.DataFrame(rows, columns=["request_id", "clicked"])
+
+
+def test_ndcg_perfect_and_reversed():
+    d = _df([("r1", 0), ("r1", 0), ("r1", 1)])
+    assert ndcg_per_request(d, np.array([0.1, 0.2, 0.9])).tolist() == [1.0]
+    assert ndcg_per_request(d, np.array([0.9, 0.8, 0.1]))[0] == pytest.approx(0.5)     # 3위 → 1 / log2(4)
+
+
+def test_ndcg_skips_requests_without_click_or_single_item():
+    d = _df([("a", 0), ("a", 0), ("b", 1), ("c", 1), ("c", 0)])
+    out = ndcg_per_request(d, np.array([1, 2, 3, 2, 1], float))
+    assert out.tolist() == [1.0]                                                         # c만 남는다
+
+
+def test_ndcg_ideal_counts_all_clicks():
+    d = _df([("r", 1), ("r", 0), ("r", 1)])
+    got = ndcg_per_request(d, np.array([3, 2, 1], float))[0]                            # 1위 · 3위 클릭
+    assert got == pytest.approx((1 + 1 / np.log2(4)) / (1 + 1 / np.log2(3)))
