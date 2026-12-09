@@ -68,7 +68,7 @@ def _popular_scored(db: Session, k: int, brand_ids=None, exclude=(), per_variant
         fill = select(Item.id).order_by(Item.id)
         if brand_ids:
             fill = fill.where(Item.brand_id.in_(brand_ids))
-        for (i,) in db.execute(fill.limit(k * 3)):
+        for (i,) in db.execute(fill.limit(k * 3 + len(excluded))):   # 제외 상품만큼 더 읽는다 (제외가 앞 id 를 차지해도 k 개)
             if i not in seen and i not in excluded:
                 scored.append((i, 0.0))
                 seen.add(i)

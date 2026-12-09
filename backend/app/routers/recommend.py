@@ -89,6 +89,7 @@ def recommend(user_id: int, k: int | None = None,
     # 최종 목록 = 탐색 슬롯 · 연속 제한까지 끝난 recs. position · impression_id · recommend_requests.item_ids 모두 이 순서
     # (Item 에 없는 id 는 방어적으로 빼고, 뺀 뒤 목록으로 position 을 다시 매긴다 — impression_id 와 item_ids 가 항상 일치).
     # 탐색 슬롯 상품은 모델 점수가 없으므로 순위 placeholder (score_kind="rank"), reason="mab_exploration".
+    item_reasons = recommender.item_reasons or {}                 # 상품별 근거 (cold_start 세션 관심 상품 등)
     recs = [r for r in recs if r.item_id in items_by_id]
     items = [r.item_id for r in recs]
     ix = get_index(db)                                       # 색상 변형 조회 (임베딩 색인과 같은 캐시)
@@ -101,7 +102,7 @@ def recommend(user_id: int, k: int | None = None,
             score=round(1 - (pos - 1) / max(n, 1), 4) if r.is_exploration else round(r.score, 4),
             score_kind="rank" if r.is_exploration else score_kind,
             score_basis="rank_placeholder" if r.is_exploration else recommender.score_basis,
-            reason=explore.REASON if r.is_exploration else reason,
+            reason=explore.REASON if r.is_exploration else item_reasons.get(r.item_id, reason),
             is_exploration=r.is_exploration,
             position=pos,
             impression_id=f"{request_id}:{pos}",

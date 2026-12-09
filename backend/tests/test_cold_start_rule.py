@@ -263,3 +263,117 @@ def test_cold_start_mixes_popular_and_trending(env):
     assert len(rec) == 10
     rec_ids = [i for i, _ in rec]
     assert len(set(rec_ids)) == 10                                     # 중복 없음
+
+
+# ─── 신규 고객 세션 반영 (데모 4절: 신규 고객 → 클릭 → 추천 변화) ─────────────
+
+def _dress_session(Session, ids):
+    """items[3] · [10] · [11] 을 원피스로. 신규 고객이 세션 s1 에서 items[10] 을 클릭 (이력 1건 → 여전히 cold_start)."""
+    with Session() as s:
+        for n in (3, 10, 11):
+            s.get(Item, ids["items"][n]).category = "Ladieswear > Dresses"
+        u = User(source="amazon")
+        s.add(u); s.flush()
+        s.add(Event(user_id=u.id, item_id=ids["items"][10], type="click", created_at=T0, session_id="s1"))
+        s.commit()
+        return u.id
+
+
+def test_cold_start_puts_session_interest_items_first(env):
+    """세션 클릭 소분류(원피스)의 인기 상품이 앞자리에, 클릭한 상품 자체는 빠진다. 이 상품들만 reason 이 세션 관심."""
+    Session, ids = env
+    uid = _dress_session(Session, ids)
+    with Session() as s:
+        rec = recommenders.get("cold_start", {})
+        rec.session_id = "s1"
+        scored = rec.recommend_scored(s, uid, 10)
+    top = [i for i, _ in scored]
+    assert set(top[:2]) == {ids["items"][3], ids["items"][11]}      # 원피스 인기 상품 (풀 안에 2개뿐 → 2자리)
+    assert ids["items"][10] not in top                               # 클릭한 상품은 다시 추천하지 않는다
+    assert len(top) == 10 and len(set(top)) == 10
+    assert rec.item_reasons == {ids["items"][3]: "cold_start_session_interest",
+                                ids["items"][11]: "cold_start_session_interest"}
+
+
+def test_cold_start_without_session_clicks_is_unchanged(env):
+    """세션 클릭이 없으면 세션 자리 없이 인기 + 트렌딩 그대로, item_reasons 비어 있음."""
+    Session, ids = env
+    uid = _dress_session(Session, ids)
+    with Session() as s:
+        rec = recommenders.get("cold_start", {})
+        rec.session_id = "other"                                     # 클릭 없는 세션
+        base = recommenders.get("cold_start", {"session_share": 0}).recommend_scored(s, uid, 10)
+        assert rec.recommend_scored(s, uid, 10) == base
+    assert rec.item_reasons == {}
+
+
+def test_recommend_router_marks_session_interest_reason(env):
+    """응답: applied_rule 은 cold_start 그대로, 세션 관심 상품만 reason=cold_start_session_interest."""
+    Session, ids = env
+    uid = _dress_session(Session, ids)
+
+    def override():
+        s = Session()
+        try: yield s
+        finally: s.close()
+
+    app.dependency_overrides[app_db.get_db] = override
+    try:
+        body = TestClient(app).get(f"/recommend/{uid}", params={"k": 10, "session_id": "s1"}).json()
+    finally:
+        app.dependency_overrides.clear()
+    assert body["applied_rule"] == "cold_start_popular_plus_trending"
+    assert body["session_context"]["session_interest"] == "Dresses"
+    by_reason = {}
+    for r in body["recommendations"]:
+        by_reason.setdefault(r["reason"], set()).add(int(r["product_id"]))
+    assert by_reason["cold_start_session_interest"] == {ids["items"][3], ids["items"][11]}
+    assert set(by_reason) == {"cold_start_session_interest", "cold_start_popular_plus_trending"}
+
+
+# ─── 캐시 (settings.popularity_cache_s > 0) — 신규 고객 추천 1.4초 → 수십 ms ─────
+
+def test_dataset_end_cached_until_load_mark_changes(env, monkeypatch):
+    """적재 표시가 같으면 dataset_end 를 다시 구하지 않고, 표시가 바뀌면 다시 구한다."""
+    from app.models import LoadMark
+    from app.services.event_scope import dataset_end
+    Session, ids = env
+    monkeypatch.setattr(settings, "popularity_cache_s", 30.0)
+    with Session() as s:
+        s.add(LoadMark(max_event_id=10_000)); s.commit()
+        before = dataset_end(s, "amazon")
+        assert before == T0 - timedelta(days=1)
+        s.add(Event(user_id=ids["users"][2], item_id=ids["items"][5], type="purchase", created_at=T0))
+        s.commit()
+        assert dataset_end(s, "amazon") == before                    # 캐시
+        s.add(LoadMark(max_event_id=10_001)); s.commit()
+        assert dataset_end(s, "amazon") == T0                         # 표시가 바뀌면 다시
+
+
+def test_dataset_end_not_cached_when_cache_off(env):
+    """popularity_cache_s=0 (테스트 기본) 이면 매번 구한다."""
+    from app.services.event_scope import dataset_end
+    Session, ids = env
+    with Session() as s:
+        assert dataset_end(s, "amazon") == T0 - timedelta(days=1)
+        s.add(Event(user_id=ids["users"][2], item_id=ids["items"][5], type="purchase", created_at=T0))
+        s.commit()
+        assert dataset_end(s, "amazon") == T0
+
+
+def test_trending_cache_applies_exclude_after_cache(env, monkeypatch):
+    """트렌딩 캐시는 growth 순위만 재사용하고, 요청마다 다른 exclude 는 캐시 뒤에서 뺀다."""
+    Session, ids = env
+    monkeypatch.setattr(settings, "popularity_cache_s", 30.0)
+    with Session() as s:
+        full = [i for i, _ in trending_scored(s, k=10, source="amazon")]
+        assert ids["items"][0] in full
+        excl = [i for i, _ in trending_scored(s, k=10, source="amazon", exclude=(ids["items"][0],))]
+        assert excl == [i for i in full if i != ids["items"][0]]
+        # 캐시 안에서는 새 이벤트가 바로 반영되지 않는다 (popularity_cache_s 동안 같은 순위)
+        for d in (1, 2, 3):
+            s.add(Event(user_id=ids["users"][2], item_id=ids["items"][7], type="purchase",
+                        created_at=T0 - timedelta(days=d, hours=1)))
+        s.commit()
+        assert ids["items"][7] not in full
+        assert [i for i, _ in trending_scored(s, k=10, source="amazon")] == full

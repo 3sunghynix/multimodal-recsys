@@ -14,7 +14,13 @@
 - 재학습 카운터: 학습 정답으로 쓰는 종류(TRAINING_TYPES = recsys.retrain.WEIGHTS)만 센다 — trainer는 new_log_count,
   CT 루프는 /metrics/log-delta?types=click,add_to_cart,purchase (#70). 노출 view만으로 "새 로그 1만 건"이 차서
   학습할 것 없는 재학습이 돌지 않게 한다.
+- dataset_end 캐시: 적재 이력 전체에서 MAX를 구해 한 번에 약 400ms (이벤트 약 140만). 신규 고객 추천(트렌딩 창)이
+  요청마다 데이터셋 수만큼 불러 1초를 넘겼다. settings.popularity_cache_s > 0 이면 결과를 재사용한다. 적재 표시가 있으면
+  값은 그 표시(이벤트 id 상한)로 정해지므로 표시가 바뀔 때까지 (최대 END_CACHE_MAX_S), 없으면 popularity_cache_s 동안.
 """
+import threading
+import time
+
 from sqlalchemy import func, or_, select
 from sqlalchemy.sql import Select
 
@@ -22,6 +28,10 @@ from ..config import settings
 from ..models import Event, Item, LoadMark, User
 
 TRAINING_TYPES = ("purchase", "add_to_cart", "click")
+END_CACHE_MAX_S = 600.0                                             # 적재 표시가 같아도 이 시간 뒤에는 다시 구한다 (안전장치)
+
+_end_cache: dict = {}
+_end_lock = threading.Lock()
 
 
 def not_impression():
@@ -41,16 +51,40 @@ def loaded_max_event_id(db) -> int | None:
     return db.scalar(select(func.max(LoadMark.max_event_id)))
 
 
-def loaded_history(db):
+_UNSET = object()
+
+
+def loaded_history(db, mark=_UNSET):
     """적재한 데이터셋 이력. 적재 표시가 있으면 그 id 이하 (클라이언트 동작과 무관), 없으면 session_id 없는 이벤트
-    (화면 · 시뮬레이터 · 데모 이벤트는 session_id를 붙인다 — 붙이지 않은 /events 직접 호출은 적재 이력으로 잘못 셀 수 있다)."""
-    mark = loaded_max_event_id(db)
+    (화면 · 시뮬레이터 · 데모 이벤트는 session_id를 붙인다 — 붙이지 않은 /events 직접 호출은 적재 이력으로 잘못 셀 수 있다).
+    mark: 이미 읽은 loaded_max_event_id (주면 다시 조회하지 않는다)."""
+    if mark is _UNSET:
+        mark = loaded_max_event_id(db)
     return Event.id <= mark if mark is not None else Event.session_id.is_(None)
 
 
 def dataset_end(db, source: str):
     """그 데이터셋 적재 이력의 마지막 서비스 구매 시각 (비 setup · 시뮬레이터 제외 · session_id 없음). 없으면 None.
-    인기 창 · 랭커 t_ref · 구매 로그 배지가 같은 값을 쓴다."""
+    인기 창 · 랭커 t_ref · 구매 로그 배지가 같은 값을 쓴다. popularity_cache_s > 0 이면 캐시 (모듈 docstring)."""
+    mark = loaded_max_event_id(db)
+    ttl = float(settings.popularity_cache_s or 0)
+    if ttl <= 0:
+        return _dataset_end(db, source, mark)
+    key = (str(db.bind.url), source, mark, bool(settings.popularity_include_sim))
+    now = time.monotonic()
+    with _end_lock:
+        hit = _end_cache.get(key)
+    max_age = END_CACHE_MAX_S if mark is not None else ttl
+    if hit is None or now - hit[0] > max_age:
+        hit = (now, _dataset_end(db, source, mark))
+        with _end_lock:
+            if len(_end_cache) > 64:
+                _end_cache.clear()
+            _end_cache[key] = hit
+    return hit[1]
+
+
+def _dataset_end(db, source: str, mark):
     return db.scalar(service_users(select(func.max(Event.created_at)).join(Item, Item.id == Event.item_id)
                                    .where(Event.type == "purchase", Item.source == source, Event.is_setup == False,  # noqa: E712
-                                          loaded_history(db))))
+                                          loaded_history(db, mark))))

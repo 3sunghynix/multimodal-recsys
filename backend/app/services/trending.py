@@ -21,14 +21,22 @@
 
 여러 데이터셋 묶기: `trending_scored_multi()` — source 별 trending_scored 결과를 데이터셋 비율대로
 섞어 돌려준다 (ColdStart 가 쓴다).
+
+캐시
+    settings.popularity_cache_s > 0 이면 데이터셋별 growth 상위 CACHE_ROWS 행을 그 시간 동안 재사용한다
+    (popularity._ranked 와 같은 방식). 제외 상품 · 색상 변형 묶기 · k 자르기는 캐시 뒤에서 요청마다.
+    캐시 전에는 신규 고객 추천 한 번이 dataset_end 포함 1.2 ~ 1.3초 걸렸다 (H&M · Amazon 전체 카탈로그).
 """
 from __future__ import annotations
 
+import threading
+import time
 from datetime import timedelta
 
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
+from ..config import settings
 from ..models import Event, Item
 from ..recommenders.popularity import WEIGHTS
 from ..services.event_scope import dataset_end, not_impression, service_users
@@ -36,22 +44,21 @@ from ..services.variants import first_per_variant, variant_key
 
 __all__ = ["trending_scored", "trending_scored_multi", "catalog_sources"]
 
+_trend_cache: dict = {}
+_trend_lock = threading.Lock()
+CACHE_ROWS = 500                                                    # 데이터셋별 캐시할 growth 상위 행 수
+
 
 def catalog_sources(db: Session) -> list[str]:
     """카탈로그에 있는 데이터셋 목록 (amazon · hm · ...). popularity · 집계 등과 같은 범위."""
     return [s for (s,) in db.execute(select(Item.source).distinct()).all() if s]
 
 
-def trending_scored(db: Session, k: int, source: str, window_days: int = 7,
-                    exclude: tuple[int, ...] = (), per_variant: int | None = 1) -> list[tuple[int, float]]:
-    """(id, growth) 쌍, growth = recent 가중치 합 − prior 가중치 합. growth 큰 순.
-
-    **source**: 데이터셋 (amazon · hm). 반드시 지정 — 데이터셋별 anchor 로 창을 잡는다 (리뷰 #110).
-    anchor 없으면 (= 서비스 구매 없음) 빈 결과.
-    """
+def _growth_query(db: Session, source: str, window_days: int):
+    """growth > 0 상품을 growth 순으로 고르는 select. anchor(dataset_end) 없으면 None."""
     anchor = dataset_end(db, source)
     if anchor is None:
-        return []
+        return None
     recent_from = anchor - timedelta(days=window_days)
     prior_from = anchor - timedelta(days=2 * window_days)
     w = case(*[(Event.type == t, v) for t, v in WEIGHTS.items()], else_=0.0)
@@ -70,10 +77,40 @@ def trending_scored(db: Session, k: int, source: str, window_days: int = 7,
                       .group_by(Event.item_id)
                       .having(recent_sum > prior_sum)                   # growth > 0 만
                       .order_by(growth.desc(), Event.item_id))
+    return q
+
+
+def _growth_rows(db: Session, source: str, window_days: int, n: int) -> list[tuple[int, float]]:
+    """growth 상위 n개 (item_id, growth). popularity_cache_s 동안 같은 결과 재사용 (모듈 docstring '캐시')."""
+    ttl = float(settings.popularity_cache_s or 0)
+    if ttl <= 0 or n > CACHE_ROWS:
+        q = _growth_query(db, source, window_days)
+        return [] if q is None else [(int(r.item_id), float(r.growth)) for r in db.execute(q.limit(n))]
+    key = (str(db.bind.url), source, int(window_days))
+    now = time.monotonic()
+    with _trend_lock:
+        hit = _trend_cache.get(key)
+    if hit is None or now - hit[0] > ttl:
+        q = _growth_query(db, source, window_days)
+        rows = [] if q is None else [(int(r.item_id), float(r.growth)) for r in db.execute(q.limit(CACHE_ROWS))]
+        with _trend_lock:
+            if len(_trend_cache) > 64:
+                _trend_cache.clear()
+            _trend_cache[key] = hit = (now, rows)
+    return hit[1][:n]
+
+
+def trending_scored(db: Session, k: int, source: str, window_days: int = 7,
+                    exclude: tuple[int, ...] = (), per_variant: int | None = 1) -> list[tuple[int, float]]:
+    """(id, growth) 쌍, growth = recent 가중치 합 − prior 가중치 합. growth 큰 순.
+
+    **source**: 데이터셋 (amazon · hm). 반드시 지정 — 데이터셋별 anchor 로 창을 잡는다 (리뷰 #110).
+    anchor 없으면 (= 서비스 구매 없음) 빈 결과.
+    """
     excluded = set(exclude)
     over = 4 if per_variant else 1
-    rows = db.execute(q.limit((k + len(excluded)) * over)).all()
-    scored = [(int(r.item_id), float(r.growth)) for r in rows if r.item_id not in excluded]
+    rows = _growth_rows(db, source, window_days, (k + len(excluded)) * over)
+    scored = [(i, g) for i, g in rows if i not in excluded]
     if per_variant and scored:
         keys = {r.id: variant_key(r.source, r.source_item_id) for r in
                 db.execute(select(Item.id, Item.source, Item.source_item_id)
