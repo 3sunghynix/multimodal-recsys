@@ -38,7 +38,7 @@ from pathlib import Path
 
 import numpy as np
 
-from scripts.eval_search_filter import QUERIES, is_relevant, mrr_at_k, ndcg_at_k, precision_at_k
+from scripts.eval_search_filter import QUERIES, is_relevant, mrr_at_k, precision_at_k
 
 K = 10
 SEED = 42
@@ -102,8 +102,28 @@ def query_tokens(q: str) -> tuple[list[str], str]:
     return tokens(q) + tokens(en), en
 
 
-def metrics(rels: list[bool]) -> dict:
-    return {"mrr@10": mrr_at_k(rels, K), "ndcg@10": ndcg_at_k(rels, K), "p@10": precision_at_k(rels, K)}
+def ndcg_at_k(rels: list[bool], k: int, ideal: int) -> float:
+    """이진 NDCG@k. IDCG는 **카탈로그 전체 정답 수** 기준 (min(ideal, k)개가 1 ~ min위에 있을 때).
+
+    eval_search_filter.ndcg_at_k는 IDCG를 "상위 k 안 정답 수"로 잡아 1위 하나만 맞아도 1.0이 된다 (#112 리뷰)."""
+    n = min(int(ideal), k)
+    if n <= 0:
+        return 0.0
+    dcg = sum(1.0 / math.log2(i + 2) for i, r in enumerate(rels[:k]) if r)
+    return dcg / sum(1.0 / math.log2(i + 2) for i in range(n))
+
+
+def count_relevant(docs: list[str], rule: list[str]) -> int:
+    """키워드 규칙을 만족하는 카탈로그 상품 수 (is_relevant와 같은 규칙: 패턴마다 하나 이상 매칭)."""
+    hits = docs
+    for pattern in rule:
+        rx = re.compile(pattern, re.I)
+        hits = [d for d in hits if rx.search(d)]
+    return len(hits)
+
+
+def metrics(rels: list[bool], n_relevant: int) -> dict:
+    return {"mrr@10": mrr_at_k(rels, K), "ndcg@10": ndcg_at_k(rels, K, n_relevant), "p@10": precision_at_k(rels, K)}
 
 
 def mean(rows: list[dict]) -> dict:
@@ -213,12 +233,14 @@ def write_judgments(bm: BM25, items: list[dict], path_in: Path, path_out: Path) 
 
 
 def run(base: str, bm: BM25, items: list[dict], skip_service: bool) -> tuple[list[dict], dict]:
+    docs = [" ".join(str(it.get(f) or "") for f in ("title", "description", "category", "name")).lower() for it in items]
     per_query, failed = [], []
     for q, rule in QUERIES:
         toks, en = query_tokens(q)
+        n_rel = count_relevant(docs, rule)
         rows, _ = bm.top(toks)
-        row = {"query": q, "query_en": en, "bm25": {**metrics([is_relevant(items[r], rule) for r in rows]),
-                                                    "n": int(len(rows))}}
+        row = {"query": q, "query_en": en, "n_relevant": n_rel,
+               "bm25": {**metrics([is_relevant(items[r], rule) for r in rows], n_rel), "n": int(len(rows))}}
         if not skip_service:
             try:
                 out, _ = post_search(base, q)
@@ -226,7 +248,7 @@ def run(base: str, bm: BM25, items: list[dict], skip_service: bool) -> tuple[lis
                 failed.append({"query": q, "error": str(e)})
                 continue
             hits = out.get("items") or out.get("results") or []
-            row["service"] = {**metrics([is_relevant(h, rule) for h in hits]), "n": len(hits),
+            row["service"] = {**metrics([is_relevant(h, rule) for h in hits], n_rel), "n": len(hits),
                               "index": out.get("index", "exact"), "filtered": bool(out.get("parsed_query"))}
         per_query.append(row)
     return per_query, {"failed": failed}
@@ -278,7 +300,11 @@ def main(argv=None) -> dict:
         "evaluation_id": f"service_vs_bm25_{datetime.now(timezone.utc):%Y%m%d}",
         "k": K, "seed": SEED, "n_queries": len(per_query), "targets": TARGETS,
         "relevance": "keyword rules (binary): 상품 제목 · 설명 · 카테고리가 질의 규칙을 모두 만족 (scripts/eval_search_filter.QUERIES). "
-                     "단어 일치 판정이라 BM25에 유리.",
+                     "NDCG의 IDCG는 카탈로그 전체 정답 수 기준 (min(정답 수, 10)). 단어 일치 판정이라 BM25에 유리하고, "
+                     "Query Understanding 필터가 정답 규칙과 같은 단어(색 · 종류)를 걸러 서비스 MRR · P@10을 높이는 효과도 있다.",
+        "relevant_per_query": {"min": min((r["n_relevant"] for r in per_query), default=0),
+                               "median": float(np.median([r["n_relevant"] for r in per_query])) if per_query else 0,
+                               "under_10": sum(r["n_relevant"] < K for r in per_query)},
         **summarize(per_query, a.skip_service),
         "per_query": per_query, **extra,
         "provenance": {"command": "python -m scripts.search_baseline_eval " + " ".join(argv or sys.argv[1:]),
