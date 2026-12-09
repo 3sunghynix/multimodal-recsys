@@ -117,7 +117,15 @@ docker compose exec api python -m scripts.register_ume --version v1-g1-rk --rank
 
 데모 데이터만 필요하면 `docker compose exec api python -m scripts.seed_sample` (브랜드 3 · 상품 30 · 고객 10).
 
-**실시간 시뮬레이터** (`simulator` 서비스, `docker compose up`에 포함): api에 운영 모델이 등록되면 가상 고객이 30초마다 추천 세션 · 검색을 돌려 search · view · click · add_to_cart · purchase 로그를 계속 만든다 (`docker compose logs -f simulator`). 끄기: `.env`의 `SIM_LIVE=0`. A/B 대량 실행 · 재학습 평가 중에는 꺼 둔다. 대량(고객 1만 · 로그 100만)은 [simulator/README.md](simulator/README.md)의 `server_run`.
+**실시간 시뮬레이터** (`simulator` 서비스, `docker compose up`에 포함): api에 운영 모델이 등록되면 가상 고객이 30초마다 추천 세션 · 검색을 돌려 search · view · click · add_to_cart · purchase 로그를 계속 만든다 (`docker compose logs -f simulator`). 대량(고객 1만 · 로그 100만)은 [simulator/README.md](simulator/README.md)의 `server_run`.
+
+- **고객:** 같은 고객 20명을 20라운드(`SIM_POOL_ROUNDS`) 동안 다시 쓰고 새 고객으로 바꾼다. 새 고객은 신규 사용자 규칙(인기 + 트렌딩)을 받고, 이력이 5건을 넘으면 개인화 추천(UME · 세션 반영)을 받는다. 응답의 `applied_rule`로 어느 쪽인지 보인다.
+- **행동:** 기본은 고정 확률(클릭 10% · 구매 2%)이다. `.env`에 `SIM_CATALOG` · `SIM_ITEM_SNAPSHOT`(예: `/data/full_catalog` · `/data/db_items.json`)을 주면 페르소나 행동(초기 구매 이력 · 선호 반영)으로 바뀐다.
+- **실험:** 실험(A/B)이 running이면 자동으로 쉰다. 가상 고객이 실험에 배정되지 않게 하기 위해서다. 계속 돌리려면 `SIM_DURING_EXPERIMENT=1`.
+- **끄기 (`.env`의 `SIM_LIVE=0`):**
+  - 검색 · 추천 **응답 시간을 잴 때** — 30초마다 검색 20번이 함께 돌아 지연이 부풀 수 있다.
+  - **재학습 기준을 볼 때** — 실시간 로그도 '새 로그 1만 건'에 들어가 몇 시간마다 재학습 조건을 채운다. 고정 확률 로그는 학습 신호가 없다.
+  - **대시보드 실시간 CTR을 볼 때** — 고정 10% 클릭이 섞인다.
 
 ### 3. 화면
 
