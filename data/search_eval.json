@@ -825,7 +825,7 @@
   "failed": [],
   "provenance": {
     "command": "python -m scripts.search_baseline_eval --base http://api:8000 --latency --out /data/search_eval.json",
-    "created_at": "2026-12-09T00:28:15+00:00",
+    "created_at": "2026-12-09T06:29:28+00:00",
     "catalog_items": 106825,
     "base_url": "http://api:8000",
     "bm25": {
@@ -848,9 +848,9 @@
   "latency": {
     "warmup": 10,
     "calls": 100,
-    "server_p95_ms": 486.0,
-    "client_p95_ms": 488.1,
-    "server_p50_ms": 274.9,
+    "server_p95_ms": 167.1,
+    "client_p95_ms": 170.3,
+    "server_p50_ms": 123.2,
     "target_p95_ms": 200,
     "index_used": {
       "exact": 88,
@@ -859,35 +859,35 @@
     "by_filter": {
       "filtered": {
         "calls": 88,
-        "p50_ms": 282.0,
-        "p95_ms": 701.8
+        "p50_ms": 137.0,
+        "p95_ms": 167.3
       },
       "unfiltered": {
         "calls": 12,
-        "p50_ms": 78.9,
-        "p95_ms": 153.8
+        "p50_ms": 71.1,
+        "p95_ms": 142.4
       }
     },
     "slowest_queries_median_ms": [
       [
-        "빨간 원피스",
-        995.0
-      ],
-      [
-        "검은색 원피스",
-        907.5
-      ],
-      [
-        "아동 티셔츠",
-        458.2
-      ],
-      [
-        "흰색 티셔츠",
-        444.6
+        "벨벳 원피스",
+        193.7
       ],
       [
         "스트라이프 셔츠",
-        399.8
+        173.5
+      ],
+      [
+        "코듀로이 바지",
+        168.3
+      ],
+      [
+        "반바지",
+        165.3
+      ],
+      [
+        "울 스웨터",
+        163.3
       ]
     ],
     "condition": "single request, sequential, same machine as api"
