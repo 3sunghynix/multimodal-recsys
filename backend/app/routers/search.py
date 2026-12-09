@@ -25,12 +25,10 @@ from ..config import settings
 from ..db import get_db
 from ..models import Brand, Item
 from ..schemas import ItemOut, SearchHit, SearchOut, SearchResultOut
-from ..services import ann, search_core
+from ..services import ann, filter_index, search_core
 from ..services.badges import badges_for
 from ..services.catalog_index import get_index
-from ..services.query_parser import (
-    get_category_terms, has_filters, item_matches_filters, parse as parse_query,
-)
+from ..services.query_parser import has_filters, parse as parse_query
 from ..services.translate_ko import HANGUL, translate_ko
 
 router = APIRouter(prefix="/search", tags=["search"])
@@ -108,7 +106,7 @@ async def search(
     if not weights:
         raise HTTPException(422, "가중치가 모두 0입니다 (text_weight 확인)")
 
-    # 보너스 1 — Query Understanding: 질의에서 가격 · 색상 · 카테고리 자동 추출 → SQL ILIKE 로 사전 필터.
+    # 보너스 1 — Query Understanding: 질의에서 가격 · 색상 · 카테고리 자동 추출 → 상품 사전 필터 (services/filter_index.py 메모리 마스크).
     # 원본 질의는 수정하지 않음 (translate_ko 가 이미 색/카테고리까지 번역해 임베딩이 잘 맞음) — 필터만 추가.
     parsed = parse_query(q) if q and not disable_parse else None
     # 점수 계산 (메모리 색인, 필터 적용 후 그 안에서 결합)
@@ -119,50 +117,17 @@ async def search(
     if brand_id is not None:
         keep &= ix.brands == brand_id
     if parsed and has_filters(parsed):
-        # 1) 가격은 숫자 비교라 그대로 SQL. 2) 색/카테고리는 ILIKE substring 으로 coarse 사전 추림 후
-        #    Python `\b단어\b` 로 재검증 (red vs shredded 등).  3) **가격만** 있는 질의 (예: "10만원 이하")
-        #    는 Python 재검증 불필요 → 단일 컬럼 SELECT 로 빠르게 (리뷰 피드백: 전체 카탈로그 title/description
-        #    매번 가져오면 p95 2s 넘어감).
-        price_filters = []
-        if "max_usd" in parsed["price"]:
-            price_filters.append(Item.price <= parsed["price"]["max_usd"])
-        if "min_usd" in parsed["price"]:
-            price_filters.append(Item.price >= parsed["price"]["min_usd"])
-        has_text = bool(parsed["colors"] or parsed["categories"])
-        if not has_text:
-            # 가격 전용 — id 만 가져오면 됨 (무거운 title/description 조회 생략).
-            allowed = set(db.scalars(select(Item.id).where(*price_filters)).all())
-        else:
-            text_filters = []
-            if parsed["colors"]:                                # 색: title 또는 description (H&M 은 제목에 색 없는 경우 많음)
-                text_filters.append(or_(*(
-                    [Item.title.ilike(f"%{c}%") for c in parsed["colors"]]
-                    + [Item.description.ilike(f"%{c}%") for c in parsed["colors"]]
-                )))
-            if parsed["categories"]:                            # 카테고리: title · category 만 (description 은 "pair with jeans" 등 오탐 많음)
-                opts = []
-                for cat_en in parsed["categories"]:
-                    for term in get_category_terms(cat_en):
-                        opts.append(Item.title.ilike(f"%{term}%"))
-                        opts.append(Item.category.ilike(f"%{term}%"))
-                text_filters.append(or_(*opts))
-            rows = db.execute(
-                select(Item.id, Item.title, Item.description, Item.category)
-                .where(*price_filters, *text_filters)
-            ).all()
-            allowed = {iid for iid, title, desc, cat in rows if item_matches_filters(parsed, title, desc, cat)}
+        # 색 · 카테고리 · 가격 판정은 미리 만든 메모리 마스크로 (services/filter_index.py).
+        # 예전 SQL ILIKE + 정규식 재검증은 질의마다 약 290ms라 필터 질의 p95가 명세 200ms를 넘었다. 판정 규칙은 같다.
+        fm = filter_index.get_masks(db, ix, parsed)
+        price_ok = fm.price_mask(parsed)
+        allowed = price_ok & fm.text_mask(parsed)
         # Graceful fallback: 색/카테고리 때문에 결과가 k 보다 적어지면 완화 (가격만 유지) — 안내는 parsed_query.relaxed 로.
-        relaxed = False
-        if has_text and len(allowed) < k:
-            if price_filters:
-                allowed = set(db.scalars(select(Item.id).where(*price_filters)).all())
-            else:
-                allowed = None                                   # 가격도 없으면 완전히 풀어 전체 검색
-            relaxed = True
-        if relaxed:
+        has_text = bool(parsed["colors"] or parsed["categories"])
+        if has_text and allowed.sum() < k:
+            allowed = price_ok                                   # 가격 조건이 없으면 전부 True → 전체 검색
             parsed["relaxed"] = True
-        if allowed is not None:
-            keep &= np.isin(ix.ids, np.fromiter(allowed, dtype=np.int64, count=len(allowed)))
+        keep &= allowed
     hits = []
     index_used = "exact"
     a = (ann.get(ix, settings.search_index) if settings.search_index != "exact" and keep.all() and merge != "global"

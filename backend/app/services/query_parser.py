@@ -189,9 +189,9 @@ def has_filters(parsed: dict) -> bool:
     return bool(parsed.get("colors") or parsed.get("categories") or parsed.get("price", {}))
 
 
-# ── 단어 경계 재검증 (라우터에서 사용) ───────────────────────────────
-# SQL ILIKE 는 "%red%" 로 "shredded"·"Fred" 가 걸림. SQL 은 coarse pre-filter 로 쓰고,
-# 실제 포함 판정은 Python `\b` 정규식으로 한다 (Postgres · SQLite 공통, 테스트 간단).
+# ── 단어 경계 판정 (services/filter_index.py 마스크가 이 규칙을 그대로 쓴다) ──────
+# 부분 문자열 "red" 는 "shredded"·"Fred" 도 잡는다. 부분 문자열은 빠른 사전 거름으로만 쓰고,
+# 실제 포함 판정은 Python `\b` 정규식으로 한다.
 @lru_cache(maxsize=1024)
 def _term_re(term: str) -> re.Pattern:
     r"""\bterm\b, 대소문자 무시, 캐시. 하이픈 포함 어휘(t-shirt, slip-on)도 안전."""
