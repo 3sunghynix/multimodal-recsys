@@ -30,3 +30,11 @@ def test_ndcg_ideal_counts_all_clicks():
     d = _df([("r", 1), ("r", 0), ("r", 1)])
     got = ndcg_per_request(d, np.array([3, 2, 1], float))[0]                            # 1위 · 3위 클릭
     assert got == pytest.approx((1 + 1 / np.log2(4)) / (1 + 1 / np.log2(3)))
+
+
+def test_last_session_parsed_as_number():
+    """#116 리뷰: 세션 번호를 문자열로 비교하면 s10 < s2 — 숫자로 파싱해 마지막 세션을 고른다."""
+    sid = pd.Series(["r:c1:s2", "r:c1:s10", "r:c2:s0"])
+    no = sid.str.rsplit(":s", n=1).str[1].astype(int)
+    last = no == no.groupby(pd.Series([1, 1, 2])).transform("max")
+    assert last.tolist() == [False, True, True]

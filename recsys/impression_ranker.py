@@ -103,8 +103,8 @@ def ndcg_per_request(test: pd.DataFrame, score: np.ndarray) -> np.ndarray:
 
 def part_a(cat, imp, F, S, purchase_path: str | None, rng) -> tuple[dict, object, list]:
     from sklearn.metrics import roc_auc_score
-    sess = imp.groupby("user_id").session_id.transform("max")                # session_id "{run}:c{고객}:s{세션}" — 사전순 마지막 = 마지막 세션
-    test = (imp.session_id == sess).values
+    sess_no = imp.session_id.str.rsplit(":s", n=1).str[1].astype(int)       # session_id "{run}:c{고객}:s{세션}" — 숫자로 (s10 > s2)
+    test = (sess_no == sess_no.groupby(imp.user_id).transform("max")).values
     model, keep, used, val_auc, _ = fit(F[~test], imp.clicked.values[~test], rng)
     te = imp[test]
     scores = {"served": -te.position.values.astype(float), "rule": S[test],
@@ -121,6 +121,17 @@ def part_a(cat, imp, F, S, purchase_path: str | None, rng) -> tuple[dict, object
         per[name] = ndcg_per_request(te, s)
         out["ndcg@10"][name] = round(float(per[name].mean()), 4)
     out["test_requests_with_click"] = int(len(per["served"]))
+    # 실험 실행이면 served(실제 노출 순서)가 그룹마다 다른 모델 순서다 — 그룹별로도 본다
+    if te.variant.notna().any():
+        out["by_variant"] = {}
+        for v in sorted(te.variant.dropna().unique()):
+            m = (te.variant == v).values
+            g = te[m]
+            out["by_variant"][str(v)] = {
+                "model_version_id": int(g.model_version_id.mode().iloc[0]) if g.model_version_id.notna().any() else None,
+                "test_impressions": int(m.sum()), "test_clicks": int(g.clicked.sum()),
+                "auc": {n: round(float(roc_auc_score(g.clicked.values, sc[m])), 4) for n, sc in scores.items()},
+                "ndcg@10": {n: round(float(ndcg_per_request(g, sc[m]).mean()), 4) for n, sc in scores.items()}}
     ref = "purchase_ranker" if "purchase_ranker" in per else "rule"
     out["impression_minus"] = {}
     for base in ("served", "rule", ref):

@@ -42,6 +42,42 @@
    "purchase_ranker": 0.5036
   },
   "test_requests_with_click": 1059,
+  "by_variant": {
+   "A": {
+    "model_version_id": 1,
+    "test_impressions": 27567,
+    "test_clicks": 1310,
+    "auc": {
+     "served": 0.5071,
+     "rule": 0.4929,
+     "impression": 0.5129,
+     "purchase_ranker": 0.4822
+    },
+    "ndcg@10": {
+     "served": 0.5235,
+     "rule": 0.5016,
+     "impression": 0.5191,
+     "purchase_ranker": 0.4997
+    }
+   },
+   "B": {
+    "model_version_id": 5,
+    "test_impressions": 3549,
+    "test_clicks": 141,
+    "auc": {
+     "served": 0.532,
+     "rule": 0.5494,
+     "impression": 0.5443,
+     "purchase_ranker": 0.572
+    },
+    "ndcg@10": {
+     "served": 0.5364,
+     "rule": 0.5401,
+     "impression": 0.5378,
+     "purchase_ranker": 0.5351
+    }
+   }
+  },
   "impression_minus": {
    "served": {
     "diff": -0.0038,
