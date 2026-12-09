@@ -1,0 +1,76 @@
+{
+  "customers": 10000,
+  "sessions": 10,
+  "k": 10,
+  "start": 0,
+  "workers": 6,
+  "recommend_calls": 100000,
+  "events_created": 1128675,
+  "events_duplicate": 0,
+  "events_error": 0,
+  "elapsed_sec": 8815.8,
+  "behavior": {
+    "kind": "persona_v0.3",
+    "by_persona": {
+      "brand_loyal": {
+        "views": 120000,
+        "click": 3984,
+        "add_to_cart": 631,
+        "purchase": 299,
+        "ctr": 0.0332
+      },
+      "careful_explorer": {
+        "views": 170000,
+        "click": 8705,
+        "add_to_cart": 538,
+        "purchase": 76,
+        "ctr": 0.0512
+      },
+      "impulse_buyer": {
+        "views": 80000,
+        "click": 11639,
+        "add_to_cart": 2929,
+        "purchase": 1477,
+        "ctr": 0.1455
+      },
+      "practical": {
+        "views": 180000,
+        "click": 3102,
+        "add_to_cart": 378,
+        "purchase": 181,
+        "ctr": 0.0172
+      },
+      "trendsetter": {
+        "views": 120000,
+        "click": 12243,
+        "add_to_cart": 1795,
+        "purchase": 622,
+        "ctr": 0.102
+      },
+      "value_seeker": {
+        "views": 180000,
+        "click": 4547,
+        "add_to_cart": 332,
+        "purchase": 94,
+        "ctr": 0.0253
+      },
+      "window_shopper": {
+        "views": 150000,
+        "click": 5216,
+        "add_to_cart": 263,
+        "purchase": 53,
+        "ctr": 0.0348
+      }
+    },
+    "unknown_items": 0,
+    "customers_by_persona": {
+      "careful_explorer": 1700,
+      "impulse_buyer": 800,
+      "trendsetter": 1200,
+      "window_shopper": 1500,
+      "practical": 1800,
+      "value_seeker": 1800,
+      "brand_loyal": 1200
+    }
+  }
+}
