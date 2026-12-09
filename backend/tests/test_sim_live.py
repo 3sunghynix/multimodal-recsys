@@ -106,3 +106,46 @@ def test_search_funnel_writes_cart(wired, monkeypatch):
         by_type = dict(s.execute(select(Event.type, func.count()).where(Event.session_id.like("Ltest%"))
                                  .group_by(Event.type)).all())
     assert by_type == {"search": 4, "view": 12, "click": 4, "add_to_cart": 4, "purchase": 4}
+
+
+def _live_users(Session) -> int:
+    from app.models import User
+    with Session() as s:
+        return s.scalar(select(func.count(func.distinct(Event.user_id))).join(User, User.id == Event.user_id)
+                        .where(Event.session_id.like("L%"), User.source == "sim"))
+
+
+@pytest.mark.parametrize("pool_rounds,expected", [("2", 4), ("1", 8)])
+def test_live_reuses_customers_within_pool(wired, monkeypatch, pool_rounds, expected):
+    """#111 리뷰: 라운드마다 새 고객이면 이력이 없어 전부 신규 규칙(#110) 추천 → SIM_POOL_ROUNDS 동안 같은 고객을 다시 쓴다."""
+    for k, v in {"SIM_CUSTOMERS": "4", "SIM_SESSIONS": "1", "SIM_SEARCHES": "0", "SIM_MAX_ROUNDS": "2",
+                 "SIM_INTERVAL_S": "0", "SIM_POOL_ROUNDS": pool_rounds}.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setattr(live.time, "sleep", lambda s: None)
+    live.main()
+    assert _live_users(wired) == expected
+
+
+def test_live_pauses_while_experiment_running(wired, monkeypatch, capsys):
+    """#111 리뷰: 실험이 running이면 쉰다 (가상 고객이 A/B에 배정되지 않게). 끝나면 다시 시작."""
+    for k, v in {"SIM_CUSTOMERS": "2", "SIM_SESSIONS": "1", "SIM_SEARCHES": "0", "SIM_MAX_ROUNDS": "1",
+                 "SIM_INTERVAL_S": "0"}.items():
+        monkeypatch.setenv(k, v)
+    states = iter([7, 7, None])
+    monkeypatch.setattr(live, "running_experiment", lambda client: next(states, None))
+    monkeypatch.setattr(live.time, "sleep", lambda s: None)
+    live.main()
+    msgs = [json.loads(x)["msg"] for x in capsys.readouterr().out.splitlines() if x.startswith("{")]
+    assert msgs.count("실험 진행 중 — 쉼 (SIM_DURING_EXPERIMENT=1 이면 계속)") == 1     # 같은 실험이면 한 번만 알림
+    assert "실험 종료 — 다시 시작" in msgs and msgs.count("라운드") == 1
+
+
+def test_running_experiment_reads_api(wired):
+    """running 실험 id 조회 (없으면 None)."""
+    from app.models import Experiment
+    client = live.ServerClient("http://test")
+    assert live.running_experiment(client) is None
+    with wired() as s:
+        s.add(Experiment(name="t", status="running", variants=[{"name": "A", "model_version_id": 1, "weight": 1}]))
+        s.commit()
+    assert live.running_experiment(client) is not None

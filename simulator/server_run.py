@@ -132,7 +132,8 @@ def _persona_events(client: ServerClient, rec: RecommendResponse, behavior, *, r
 
 
 def _customer_job(base_url: str, timeout: float, run_id: str, ci: int, sessions: int, k: int, *, seed: int,
-                  click_rate: float, purchase_rate: float, batch_size: int, behavior) -> dict:
+                  click_rate: float, purchase_rate: float, batch_size: int, behavior,
+                  customer_run_id: str | None = None) -> dict:
     """고객 1명의 전체 세션 (병렬 실행 단위). 고객끼리는 독립 — 고객 안의 세션 순서는 지킨다 (세션 반영).
     고정 확률 모드의 난수는 고객마다 따로 (seed, 고객) — 실행 순서와 무관하게 같은 결과."""
     client = ServerClient(base_url, timeout=timeout)
@@ -149,11 +150,12 @@ def _customer_job(base_url: str, timeout: float, run_id: str, ci: int, sessions:
             c["events_duplicate"] += r.get("duplicate", 0)
             c["events_error"] += r.get("error", 0)
 
+    cid = customer_run_id or run_id
     if behavior is None:
-        user_id = client.ensure_customer(run_id, ci)
+        user_id = client.ensure_customer(cid, ci)
     else:
-        user_id = client.ensure_customer(run_id, ci, persona=behavior.persona(ci))
-        pending.extend(_send_setup(client, behavior, run_id, ci, user_id))
+        user_id = client.ensure_customer(cid, ci, persona=behavior.persona(ci))
+        pending.extend(_send_setup(client, behavior, cid, ci, user_id))
         flush(force=True)
     for si in range(sessions):
         sid = _session_id(run_id, ci, si)
@@ -182,12 +184,16 @@ def _progress(done: int, total: int, t_start: float, counts: dict, log) -> None:
 def run(base_url: str, customers: int, sessions: int, k: int, run_id: str, *,
         click_rate: float = 0.10, purchase_rate: float = 0.02, seed: int = 42,
         batch_size: int = 1000, timeout: float = 15.0, behavior=None,
-        workers: int = 1, start: int = 0, progress_every: int = 0, log=None) -> dict:
+        workers: int = 1, start: int = 0, progress_every: int = 0, log=None,
+        customer_run_id: str | None = None) -> dict:
     """소규모 → 대량 모두 같은 코드. 재실행 시 멱등 — created · duplicate 집계로 확인 가능.
     behavior: None 이면 고정 확률, PersonaBehavior 면 페르소나 행동 (고객 수는 behavior 가 만든 고객 수와 같아야 함).
     workers: 동시에 돌리는 고객 수 (A4 대량 실행용). 1이면 기존 순차 실행 그대로.
     start: 이 고객 번호부터 (중간에 멈춘 실행 이어 돌리기 — 같은 run_id, 마지막 진행 표시 이후 번호).
     progress_every: 고객 N명마다 진행 · 남은 시간 출력 (0이면 끔).
+    customer_run_id: 고객을 만들 때 쓰는 id (기본 = run_id). 다른 run_id로 같은 값을 주면 같은 고객이 새 세션을 돈다
+        (실시간 시뮬레이터가 라운드마다 고객을 다시 쓰는 데 사용 — 이력이 쌓여 신규 규칙에서 개인화로 넘어간다).
+        세션 · 이벤트 id는 run_id 기준이라 라운드끼리 겹치지 않고, setup 이력은 같은 id라 다시 보내도 duplicate.
 
     반환: {customers, sessions, recommend_calls, events_created, events_duplicate, events_error, elapsed_sec[, behavior]}
     """
@@ -216,12 +222,13 @@ def run(base_url: str, customers: int, sessions: int, k: int, run_id: str, *,
                 counts["events_duplicate"] += result.get("duplicate", 0)
                 counts["events_error"] += result.get("error", 0)
 
+        cid = customer_run_id or run_id
         for ci in range(start, customers):
             if behavior is None:
-                user_id = client.ensure_customer(run_id, ci)
+                user_id = client.ensure_customer(cid, ci)
             else:
-                user_id = client.ensure_customer(run_id, ci, persona=behavior.persona(ci))
-                pending.extend(_send_setup(client, behavior, run_id, ci, user_id))
+                user_id = client.ensure_customer(cid, ci, persona=behavior.persona(ci))
+                pending.extend(_send_setup(client, behavior, cid, ci, user_id))
                 flush(force=True)                               # 첫 추천 전에 초기 이력이 서버에 있어야 개인화된다
             for si in range(sessions):
                 sid = _session_id(run_id, ci, si)
@@ -252,7 +259,8 @@ def run(base_url: str, customers: int, sessions: int, k: int, run_id: str, *,
         flush(force=True)
     else:
         from concurrent.futures import ThreadPoolExecutor, as_completed
-        job = dict(seed=seed, click_rate=click_rate, purchase_rate=purchase_rate, batch_size=batch_size, behavior=behavior)
+        job = dict(seed=seed, click_rate=click_rate, purchase_rate=purchase_rate, batch_size=batch_size, behavior=behavior,
+                   customer_run_id=customer_run_id)
         done, finished = 0, set()
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futures = {pool.submit(_customer_job, base_url, timeout, run_id, ci, sessions, k, **job): ci
