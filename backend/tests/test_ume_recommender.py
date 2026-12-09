@@ -608,6 +608,84 @@ def test_rerank_fills_by_ranker_order_when_ranker_on(env, monkeypatch):
         assert by_fill[:10] == order and len(ix_ids)
 
 
+# ─── Stage-1 FAISS 후보 (명세 4-3, candidate_index) ────────────────────────────────
+
+def _faiss_env(monkeypatch):
+    pytest.importorskip("faiss")
+    import functools
+
+    from app.recommenders import ume
+    from app.services import ann
+    monkeypatch.setattr(ann, "MIN_TRAIN", 0)                         # 테스트 카탈로그(30 · 10개)에서도 색인
+    monkeypatch.setattr(ume, "candidate_index", functools.partial(ume.candidate_index, wait=True))   # 백그라운드 대신 즉시
+    ume._cand_cache.clear()
+    return ume
+
+
+def test_faiss_stage1_matches_exact(env, monkeypatch):
+    """flat 색인(정확한 내적)이면 FAISS 후보 경로의 상위 k가 전체 점수와 같다 — 인기 · 브랜드 가산 · 산 상품 제외 ·
+    두 데이터셋 백분위 섞기 · 재정렬까지. 후보 수(candidate_n)가 데이터셋보다 작아야 실제로 후보만 쓴다."""
+    _faiss_env(monkeypatch)
+    Session, ids, params, tmp = env
+    base = {**params, "gamma": 1.0, "beta": {"amazon": 2.0}, "exclude_purchased": {"amazon": True}, "pop_recent_days": {}}
+    with Session() as s:
+        for k, rr, n_cand in ((5, None, 12), (3, None, 8), (2, {}, 16)):
+            for uid in ids["users"]:                                 # amazon 구매 · 두 데이터셋 클릭 · amazon 반복 구매
+                want = recommenders.get("ume", {**base, "rerank": rr, "candidate_index": "exact"}).recommend_scored(s, uid, k)
+                m = recommenders.get("ume", {**base, "rerank": rr, "candidate_index": "flat", "candidate_n": n_cand})
+                got = m.recommend_scored(s, uid, k)
+                assert m.candidate_index_used == "faiss-flat"
+                assert [i for i, _ in got] == [i for i, _ in want], (k, rr, n_cand, uid)
+                assert [v for _, v in got] == pytest.approx([v for _, v in want], abs=1e-3)
+
+
+def test_faiss_stage1_falls_back_when_index_missing(env, monkeypatch):
+    """색인을 만들 수 없으면(상품 수 < MIN_TRAIN · exact) 전체 점수, 응답 candidate_index 로 구분."""
+    Session, ids, params, tmp = env
+    from app.recommenders import ume
+    ume._cand_cache.clear()
+    with Session() as s:
+        m = recommenders.get("ume", {**params, "candidate_index": "ivfpq"})   # MIN_TRAIN 5000 > 30개 → 정확 방식
+        assert m.recommend_scored(s, ids["users"][0], 5) and m.candidate_index_used == "exact"
+        s.add(ModelVersion(name="ume", version="v-f", params={**params, "candidate_index": "ivfpq"}, status="active"))
+        s.commit()
+
+    def override():
+        s = Session()
+        try:
+            yield s
+        finally:
+            s.close()
+
+    app.dependency_overrides[app_db.get_db] = override
+    try:
+        # users[2] = 이력 5건 — 신규 사용자 규칙(이력 < 5 → cold_start)에 걸리지 않고 UME 경로를 탄다
+        r = TestClient(app).get(f"/recommend/{ids['users'][2]}", params={"k": 3})
+        assert r.status_code == 200 and r.json()["candidate_index"] == "exact"
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_faiss_stage1_with_ranker(env, monkeypatch):
+    """랭커 데이터셋(H&M)도 FAISS 후보 안에서 랭커 확률 순 — 특성은 데이터셋 전체 순번 기준이라 오류 없이 돈다."""
+    _faiss_env(monkeypatch)
+    Session, ids, params, tmp = env
+    with Session() as s:
+        u = User(source="hm")
+        s.add(u)
+        s.flush()
+        s.add_all([Event(user_id=u.id, item_id=ids["hm"][j], type="purchase", created_at=T0 + timedelta(days=j)) for j in (0, 1)])
+        s.commit()
+        _write_ranker(tmp / "rk" / "hm", prefer_low_rule=False)
+        p = {**params, "rerank": None, "ranker": {"hm": str(tmp / "rk" / "hm")}, "gamma": 1.0, "pop_recent_days": {}}
+        m = recommenders.get("ume", {**p, "candidate_index": "flat", "candidate_n": 6})
+        got = m.recommend(s, u.id, 4)
+        assert m.ranker_sources == ["hm"] and m.candidate_index_used == "faiss-flat"
+        assert len(got) == 4 and set(got) <= set(ids["hm"])
+        exact = recommenders.get("ume", {**p, "candidate_index": "exact"})
+        assert set(got) <= set(exact.recommend(s, u.id, 10))
+
+
 # ─── C6: 평점 1~2점 상품은 UME 고객 벡터 입력에서 제외 ─────────────────────
 
 def test_low_rating_items_excluded_from_user_history(env):
