@@ -38,3 +38,22 @@ def test_last_session_parsed_as_number():
     no = sid.str.rsplit(":s", n=1).str[1].astype(int)
     last = no == no.groupby(pd.Series([1, 1, 2])).transform("max")
     assert last.tolist() == [False, True, True]
+
+
+def test_part_a_variant_without_clicks_has_no_auc(monkeypatch):
+    """#116 리뷰: 한 그룹의 시험 노출에 클릭이 0이면 AUC · NDCG를 None으로 (roc_auc_score 예외 방지)."""
+    import recsys.impression_ranker as m
+    rng = np.random.default_rng(0)
+    rows = []
+    for u in range(40):
+        for s in range(2):
+            for p in range(5):
+                v = "A" if u < 20 else "B"
+                clicked = int(v == "A" and rng.random() < 0.3)
+                rows.append((f"r{u}-{s}", u, f"run:c{u}:s{s}", p + 1, v, 1, clicked))
+    imp = pd.DataFrame(rows, columns=["request_id", "user_id", "session_id", "position", "variant", "model_version_id", "clicked"])
+    F = rng.normal(size=(len(imp), len(m.FEATURES))).astype(np.float32)
+    S = rng.normal(size=len(imp)).astype(np.float32)
+    out, _, _ = m.part_a(None, imp, F, S, None, np.random.default_rng(0))
+    assert out["by_variant"]["B"]["auc"] is None and out["by_variant"]["B"]["ndcg@10"] is None
+    assert out["by_variant"]["A"]["auc"] is not None

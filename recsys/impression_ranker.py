@@ -130,8 +130,10 @@ def part_a(cat, imp, F, S, purchase_path: str | None, rng) -> tuple[dict, object
             out["by_variant"][str(v)] = {
                 "model_version_id": int(g.model_version_id.mode().iloc[0]) if g.model_version_id.notna().any() else None,
                 "test_impressions": int(m.sum()), "test_clicks": int(g.clicked.sum()),
-                "auc": {n: round(float(roc_auc_score(g.clicked.values, sc[m])), 4) for n, sc in scores.items()},
-                "ndcg@10": {n: round(float(ndcg_per_request(g, sc[m]).mean()), 4) for n, sc in scores.items()}}
+                "auc": ({n: round(float(roc_auc_score(g.clicked.values, sc[m])), 4) for n, sc in scores.items()}
+                        if 0 < g.clicked.sum() < len(g) else None),             # 한 그룹이 클릭 0 (또는 전부)이면 AUC 정의 안 됨
+                "ndcg@10": ({n: round(float(ndcg_per_request(g, sc[m]).mean()), 4) for n, sc in scores.items()}
+                            if g.clicked.sum() > 0 else None)}
     ref = "purchase_ranker" if "purchase_ranker" in per else "rule"
     out["impression_minus"] = {}
     for base in ("served", "rule", ref):
