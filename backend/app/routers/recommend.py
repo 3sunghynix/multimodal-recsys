@@ -30,7 +30,7 @@ _REASON = {"popularity": "popular", "brand_popularity": "brand_match", "ume": "p
 _RECENT_CLICK_LIMIT = 5
 # cold_start 교체를 건너뛸 모델 집합: 이미 "신규 고객에게 안전한" 경로를 쓰는 모델들.
 # 등록 모델이 이런 계열이면 A/B 에서 A=popularity, B=cold_start 처럼 돌릴 때 A 쪽 신규 고객도
-# cold_start 로 바뀌어 두 그룹이 같은 결과를 받는 문제를 막는다 (리뷰 #110 후속).
+# cold_start 로 바뀌어 두 그룹이 같은 결과를 받는 문제를 막는다 (리뷰 #110 후속, #124).
 _COLD_START_SKIP = {"cold_start", "popularity", "brand_popularity"}
 
 
@@ -56,7 +56,7 @@ def recommend(user_id: int, k: int | None = None,
     # 등록 모델 대신 cold_start (인기 + 트렌딩) 로 바꾼다. 리뷰 #110: is_setup 을 빼면 서버 A/B 가상 고객 81% 가
     # cold_start 로 떨어져 A·B 가 같은 결과를 받는다 → UME 와 같은 범위로 세야 공정.
     # 등록 모델이 인기 계열 (_COLD_START_SKIP) 이면 교체 안 함 — A/B 로 "cold_start vs popularity" 돌릴 때
-    # 두 그룹이 같은 추천을 받는 문제 방지 (리뷰 #110 후속).
+    # 두 그룹이 같은 추천을 받는 문제 방지 (리뷰 #110 후속, #124).
     # model_version_id · experiment_id 는 등록 모델 그대로 (A/B 추적 유지).
     from ..recommenders.cold_start import MIN_HISTORY_EVENTS, user_history_count
     hist_count = user_history_count(db, user_id)
