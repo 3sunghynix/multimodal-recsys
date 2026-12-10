@@ -7,7 +7,7 @@
 → ③ 같은 상품 타워로 비교. "user tower 를 평균 → GRU 로 바꿨을 때" 순수 이득 측정.
 
 실행:
-    py -3.11 -m recsys.gru_session_shared --source amazon --modality text --epochs 8
+    py -3.11 -m recsys.gru_session_shared --source amazon --modality text --epochs 6 --seeds 42 123 777
 """
 from __future__ import annotations
 
@@ -80,7 +80,7 @@ def main():
     ap.add_argument("--embed", type=Path, default=Path("data/embeddings/v2"))
     ap.add_argument("--source", default="amazon")
     ap.add_argument("--modality", default="text")
-    ap.add_argument("--epochs", type=int, default=8)
+    ap.add_argument("--epochs", type=int, default=6)
     ap.add_argument("--seeds", type=int, nargs="+", default=[42],
                     help="seed 리스트 (여러 개면 변이성 보고 — 리뷰 #125 지적).")
     ap.add_argument("--device", default="cpu")
