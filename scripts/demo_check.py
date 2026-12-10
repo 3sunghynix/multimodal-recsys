@@ -12,6 +12,8 @@
   3 · 4 · 6절은 클라이언트 왕복 시간(한 번, 교체 직후 첫 요청 포함)이다. 출력에 "서버" · "왕복"으로 표시한다.
 - 4절은 실행할 때마다 시뮬레이터 고객(source=sim) 1명과 클릭 2건을 DB에 남긴다. 인기 집계에서는 빠지지만 리허설을 여러 번 하면 쌓인다.
 """
+from __future__ import annotations                              # 호스트 Python 3.8+ 에서도 `str | None` 주석이 import 시 깨지지 않게
+
 import argparse
 import os
 from pathlib import Path
@@ -30,9 +32,16 @@ def _admin_key(cli: str | None) -> str:
     env = Path(__file__).resolve().parents[1] / ".env"
     if env.is_file():
         for line in env.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line.startswith("export "):                      # `export KEY=값` 형식
+                line = line[len("export "):].lstrip()
             k, _, v = line.partition("=")
-            if k.strip() == "ADMIN_API_KEY":
-                return v.strip().strip('"').strip("'")
+            if k.strip() != "ADMIN_API_KEY":
+                continue
+            v = v.strip()
+            if v[:1] in ("'", '"') and v[:1] in v[1:]:            # 따옴표 값: 닫는 따옴표까지 (안의 # 은 값)
+                return v[1:v.index(v[0], 1)]
+            return v.split(" #", 1)[0].strip()                  # 줄 끝 주석 제거
     return ""
 
 
