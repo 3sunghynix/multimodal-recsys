@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import time
 from pathlib import Path
 
@@ -123,8 +124,11 @@ def main():
     ap.add_argument("--source", default="amazon")
     ap.add_argument("--modality", default="text", choices=["text", "image"])
     ap.add_argument("--epochs", type=int, default=6)
+    ap.add_argument("--seeds", type=int, nargs="+", default=[42],
+                    help="학습 · 평가 seed 리스트 (여러 개면 변이성 보고). 리뷰 #125 지적: AUC 표준오차 ±0.02라 seed 1개 비교는 noise 가능.")
     ap.add_argument("--device", default="cpu")
-    ap.add_argument("--out", type=Path, default=Path("docs/project/gru_session_eval.json"))
+    ap.add_argument("--out", type=Path, default=None,
+                    help="결과 JSON (지정 안 하면 docs/project/gru_session_eval_{source}_{modality}_e{epochs}.json).")
     args = ap.parse_args()
 
     from recsys.gru_session import DEFAULT, evaluate, train
@@ -133,40 +137,64 @@ def main():
     X, seq, eval_set, n_items = load_dev_subset(args.data, args.embed, args.source, args.modality)
     print(f"  items {n_items} · train samples {len(seq.samples())} · valid eval set {len(eval_set)}")
 
-    p = {**DEFAULT, "epochs": args.epochs}
+    runs = []
+    for seed in args.seeds:
+        p = {**DEFAULT, "epochs": args.epochs, "seed": seed}
+        print(f"\n────── seed={seed} ──────")
+        print(f"[train] GRU session encoder (hidden={p['hidden']} · layers={p['num_layers']} · epochs={p['epochs']})")
+        t0 = time.time()
+        gru_net = train(X, seq, p, device=args.device)
+        gru_train_s = time.time() - t0
+        print(f"  done ({gru_train_s:.1f}s)")
 
-    print(f"\n[train] GRU session encoder (hidden={p['hidden']} · layers={p['num_layers']} · epochs={p['epochs']})")
-    t0 = time.time()
-    gru_net = train(X, seq, p, device=args.device)
-    gru_train_s = time.time() - t0
-    print(f"  done ({gru_train_s:.1f}s)")
+        print(f"[train] Mean baseline (recsys.ume.train_tower, 같은 하이퍼파라미터)")
+        t0 = time.time()
+        mean_net = train_mean_baseline(X, seq, p, device=args.device)
+        mean_train_s = time.time() - t0
+        print(f"  done ({mean_train_s:.1f}s)")
 
-    print(f"\n[train] Mean baseline (recsys.ume.train_tower, 같은 하이퍼파라미터)")
-    t0 = time.time()
-    mean_net = train_mean_baseline(X, seq, p, device=args.device)
-    mean_train_s = time.time() - t0
-    print(f"  done ({mean_train_s:.1f}s)")
+        print(f"[eval] offline (valid n={len(eval_set)})")
+        gru_r = evaluate(gru_net, X, seq, eval_set, n_items, device=args.device, seed=seed)
+        mean_r = evaluate_mean(mean_net, X, eval_set, device=args.device, seed=seed)
+        print(f"  {'':10}{'mean':>12}{'GRU':>12}{'Δ':>10}")
+        for name, g, m in [("AUC", gru_r.auc, mean_r.auc),
+                            ("recall@50", gru_r.recall_at_50, mean_r.recall_at_50),
+                            ("NDCG@50", gru_r.ndcg_at_50, mean_r.ndcg_at_50)]:
+            print(f"  {name:<10}{m:>12.4f}{g:>12.4f}{g - m:>+10.4f}")
+        runs.append({"seed": seed,
+                     "gru": {"auc": gru_r.auc, "recall_at_50": gru_r.recall_at_50, "ndcg_at_50": gru_r.ndcg_at_50,
+                             "train_s": gru_train_s},
+                     "mean_baseline": {"auc": mean_r.auc, "recall_at_50": mean_r.recall_at_50,
+                                        "ndcg_at_50": mean_r.ndcg_at_50, "train_s": mean_train_s}})
 
-    print(f"\n[eval] offline (valid split, n={len(eval_set)} users)")
-    gru_r = evaluate(gru_net, X, seq, eval_set, n_items, device=args.device)
-    mean_r = evaluate_mean(mean_net, X, eval_set, device=args.device)
+    # seed 여러 개면 평균 · std 보고 (리뷰 #125 반영)
+    if len(args.seeds) > 1:
+        import statistics
+        print(f"\n{'='*20}  {len(args.seeds)} seeds 평균 ± std  {'='*20}")
+        print(f"{'':12}{'mean baseline':>24}{'GRU session':>24}{'Δ ± 95% CI':>24}")
+        for name in ("auc", "recall_at_50", "ndcg_at_50"):
+            ms = [r["mean_baseline"][name] for r in runs]
+            gs = [r["gru"][name] for r in runs]
+            m_avg, m_std = statistics.mean(ms), statistics.stdev(ms) if len(ms) > 1 else 0.0
+            g_avg, g_std = statistics.mean(gs), statistics.stdev(gs) if len(gs) > 1 else 0.0
+            # paired 차이 ± 95% CI (t-분포 근사, 작은 n 유의)
+            diffs = [g - m for g, m in zip(gs, ms)]
+            d_avg = statistics.mean(diffs)
+            d_std = statistics.stdev(diffs) if len(diffs) > 1 else 0.0
+            # 95% CI ≈ ± 1.96 · std / √n (seed 개수 작아 근사)
+            ci = 1.96 * d_std / math.sqrt(len(diffs)) if len(diffs) > 1 else 0.0
+            print(f"{name:<12}{m_avg:>12.4f} ± {m_std:>7.4f}{g_avg:>12.4f} ± {g_std:>7.4f}"
+                  f"  {d_avg:>+8.4f} ± {ci:>6.4f}")
 
-    print(f"\n{'':20}{'mean baseline':>18}{'GRU session':>18}{'delta':>12}")
-    for name, g, m in [("AUC", gru_r.auc, mean_r.auc),
-                        ("recall@50", gru_r.recall_at_50, mean_r.recall_at_50),
-                        ("NDCG@50", gru_r.ndcg_at_50, mean_r.ndcg_at_50)]:
-        d = g - m
-        print(f"{name:<20}{m:>18.4f}{g:>18.4f}{d:>+12.4f}")
-
+    # 출력 파일 (덮어쓰기 방지)
+    out_path = args.out or Path(f"docs/project/gru_session_eval_{args.source}_{args.modality}_e{args.epochs}.json")
     out = {"source": args.source, "modality": args.modality, "n_items": n_items, "n_eval": len(eval_set),
-           "epochs": args.epochs, "hyperparams": p,
-           "gru": {"auc": gru_r.auc, "recall_at_50": gru_r.recall_at_50, "ndcg_at_50": gru_r.ndcg_at_50,
-                   "train_s": gru_train_s},
-           "mean_baseline": {"auc": mean_r.auc, "recall_at_50": mean_r.recall_at_50, "ndcg_at_50": mean_r.ndcg_at_50,
-                             "train_s": mean_train_s}}
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"\n[save] {args.out}")
+           "epochs": args.epochs, "seeds": args.seeds,
+           "hyperparams": {**{k: v for k, v in DEFAULT.items() if k != "seed"}, "epochs": args.epochs},
+           "runs": runs}
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"\n[save] {out_path}")
 
 
 if __name__ == "__main__":

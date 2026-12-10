@@ -81,40 +81,62 @@ def main():
     ap.add_argument("--source", default="amazon")
     ap.add_argument("--modality", default="text")
     ap.add_argument("--epochs", type=int, default=8)
+    ap.add_argument("--seeds", type=int, nargs="+", default=[42],
+                    help="seed 리스트 (여러 개면 변이성 보고 — 리뷰 #125 지적).")
     ap.add_argument("--device", default="cpu")
-    ap.add_argument("--out", type=Path, default=Path("docs/project/gru_session_shared.json"))
+    ap.add_argument("--out", type=Path, default=None,
+                    help="결과 JSON (지정 안 하면 docs/project/gru_session_shared_{source}_{modality}_e{epochs}.json).")
     args = ap.parse_args()
 
     print(f"[load] source={args.source} modality={args.modality}")
     X, seq, eval_set, n_items = load_dev_subset(args.data, args.embed, args.source, args.modality)
     print(f"  items {n_items} · train samples {len(seq.samples())} · valid eval set {len(eval_set)}")
 
-    p = {**DEFAULT, "epochs": args.epochs}
+    runs = []
+    for seed in args.seeds:
+        p = {**DEFAULT, "epochs": args.epochs, "seed": seed}
+        print(f"\n────── seed={seed} ──────")
+        print(f"[train] Mean baseline (user mean · item MLP)")
+        mean_net = train_mean_baseline(X, seq, p, device=args.device)
+        print(f"[train] GRU (item tower 고정, user GRU 만 학습)")
+        gru_net = train_gru_with_frozen_item(X, seq, mean_net["item"], p, device=args.device)
 
-    print(f"\n[train] Mean baseline (user mean · item MLP)")
-    mean_net = train_mean_baseline(X, seq, p, device=args.device)
+        mean_r = evaluate_mean(mean_net, X, eval_set, device=args.device, seed=seed)
+        gru_r = evaluate(gru_net, X, seq, eval_set, n_items, device=args.device, seed=seed)
+        print(f"  {'공유 item tower':<14}{'mean user':>12}{'GRU user':>12}{'delta':>10}")
+        for name, m, g in [("AUC", mean_r.auc, gru_r.auc),
+                            ("recall@50", mean_r.recall_at_50, gru_r.recall_at_50),
+                            ("NDCG@50", mean_r.ndcg_at_50, gru_r.ndcg_at_50)]:
+            print(f"  {name:<14}{m:>12.4f}{g:>12.4f}{g - m:>+10.4f}")
+        runs.append({"seed": seed,
+                     "gru": {"auc": gru_r.auc, "recall_at_50": gru_r.recall_at_50, "ndcg_at_50": gru_r.ndcg_at_50},
+                     "mean_baseline": {"auc": mean_r.auc, "recall_at_50": mean_r.recall_at_50,
+                                        "ndcg_at_50": mean_r.ndcg_at_50}})
 
-    print(f"\n[train] GRU (item tower 고정, user GRU 만 학습)")
-    gru_net = train_gru_with_frozen_item(X, seq, mean_net["item"], p, device=args.device)
+    if len(args.seeds) > 1:
+        import math as _math
+        import statistics
+        print(f"\n{'='*20}  {len(args.seeds)} seeds 평균 ± std  {'='*20}")
+        print(f"{'':12}{'mean':>22}{'GRU':>22}{'Δ ± 95% CI':>22}")
+        for name in ("auc", "recall_at_50", "ndcg_at_50"):
+            ms = [r["mean_baseline"][name] for r in runs]
+            gs = [r["gru"][name] for r in runs]
+            m_avg, m_std = statistics.mean(ms), statistics.stdev(ms) if len(ms) > 1 else 0.0
+            g_avg, g_std = statistics.mean(gs), statistics.stdev(gs) if len(gs) > 1 else 0.0
+            diffs = [g - m for g, m in zip(gs, ms)]
+            d_avg = statistics.mean(diffs)
+            d_std = statistics.stdev(diffs) if len(diffs) > 1 else 0.0
+            ci = 1.96 * d_std / _math.sqrt(len(diffs)) if len(diffs) > 1 else 0.0
+            print(f"{name:<12}{m_avg:>10.4f} ± {m_std:>6.4f}{g_avg:>10.4f} ± {g_std:>6.4f}  {d_avg:>+8.4f} ± {ci:>6.4f}")
 
-    print(f"\n[eval] offline (valid n={len(eval_set)})")
-    mean_r = evaluate_mean(mean_net, X, eval_set, device=args.device)
-    gru_r = evaluate(gru_net, X, seq, eval_set, n_items, device=args.device)
-
-    print(f"\n{'공유 item tower':<20}{'mean user':>18}{'GRU user':>18}{'delta':>12}")
-    for name, m, g in [("AUC", mean_r.auc, gru_r.auc),
-                        ("recall@50", mean_r.recall_at_50, gru_r.recall_at_50),
-                        ("NDCG@50", mean_r.ndcg_at_50, gru_r.ndcg_at_50)]:
-        d = g - m
-        print(f"{name:<20}{m:>18.4f}{g:>18.4f}{d:>+12.4f}")
-
+    out_path = args.out or Path(f"docs/project/gru_session_shared_{args.source}_{args.modality}_e{args.epochs}.json")
     out = {"source": args.source, "modality": args.modality, "n_items": n_items, "n_eval": len(eval_set),
-           "epochs": args.epochs, "hyperparams": p, "experiment": "shared_item_tower",
-           "gru": {"auc": gru_r.auc, "recall_at_50": gru_r.recall_at_50, "ndcg_at_50": gru_r.ndcg_at_50},
-           "mean_baseline": {"auc": mean_r.auc, "recall_at_50": mean_r.recall_at_50, "ndcg_at_50": mean_r.ndcg_at_50}}
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"\n[save] {args.out}")
+           "epochs": args.epochs, "seeds": args.seeds, "experiment": "shared_item_tower",
+           "hyperparams": {**{k: v for k, v in DEFAULT.items() if k != "seed"}, "epochs": args.epochs},
+           "runs": runs}
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"\n[save] {out_path}")
 
 
 if __name__ == "__main__":
