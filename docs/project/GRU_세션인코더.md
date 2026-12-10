@@ -2,9 +2,9 @@
 
 > 코드: [recsys/gru_session.py](../../recsys/gru_session.py) · [recsys/gru_session_eval.py](../../recsys/gru_session_eval.py) · [recsys/gru_session_shared.py](../../recsys/gru_session_shared.py)
 > 결과: [gru_session_eval_amazon_text_e4.json](gru_session_eval_amazon_text_e4.json) · [gru_session_eval_amazon_image_e4.json](gru_session_eval_amazon_image_e4.json) · [gru_session_eval_hm_text_e4.json](gru_session_eval_hm_text_e4.json) · [gru_session_eval_amazon_text_e12.json](gru_session_eval_amazon_text_e12.json) · [gru_session_shared_amazon_text_e6.json](gru_session_shared_amazon_text_e6.json)
-> 일자: 2026-12-09 (김형우, 리뷰 #125 후속)
+> 일자: 2026-12-10 (김형우, PR #127 리뷰 후속 — t 분포 CI 교정)
 
-## 범위 명확화 (리뷰 #125)
+## 범위 명확화 (PR #127 #5)
 
 이 모델은 **"현재 세션 클릭"** 인코더가 아니라 **"학습 기간 이력 순서"** 를 받는 시퀀스 모델이다 (recsys.ume 의 build_sequences 로 긍정 이벤트를 시간순 배열, 최대 50개). 명세의 "세션 인코더 + 장기 선호 결합" 과는 범위가 다르다. 운영의 세션 신호는 별도 두 경로:
 
@@ -15,19 +15,24 @@
 
 ## 결론 (요약)
 
-| 변형 | Δ AUC ± 95% CI | Δ R@50 ± 95% CI | Δ NDCG@50 ± 95% CI | 유의성 |
-|------|---------------|-----------------|--------------------|-------|
-| amazon/text  (e=4)       | −0.052 ± 0.047 | +0.009 ± 0.009 | +0.002 ± 0.003 | 모두 0 포함 |
-| amazon/image (e=4)       | −0.066 ± 0.029 | −0.001 ± 0.015 | −0.002 ± 0.005 | AUC 만 유의하게 음성 |
-| hm/text      (e=4)       | +0.003 ± 0.030 | −0.008 ± 0.022 | +0.006 ± 0.020 | 모두 0 포함 |
-| amazon/text  (e=12)      | −0.036 ± 0.024 | −0.001 ± 0.007 | +0.001 ± 0.004 | AUC 만 유의하게 음성 |
-| amazon/text  (공유 e=6)  | −0.015 ± 0.019 | +0.001 ± 0.009 | +0.002 ± 0.004 | 모두 0 포함 |
+CI 는 seed 3 개 (42 · 123 · 777) 로 측정한 paired 차이에 **t 분포** (t_{0.975, df=2} = 4.303) 를 적용한 95% 구간. 1.96 (정규 근사) 아님 — PR #127 리뷰 지적 반영.
 
-**해석 (리뷰 #125 반영)**: 다섯 중 세 변형은 Δ 가 95% CI 안에 0 을 포함 → **"GRU 이득 없음" 이 아니라 "이 데이터에서는 차이를 확인할 수 없음"**. 두 변형 (amazon text e=12 · amazon image e=4) 에서 AUC 가 유의하게 음성이지만, 같은 변형의 recall@50 · NDCG@50 Δ 는 0 을 포함 → AUC 가 떨어진다고 추천 품질이 떨어졌다고 단정하기도 어려움. 운영은 평균 유지.
+| 변형 | Δ AUC ± 95% CI (t) | Δ R@50 ± CI | Δ NDCG@50 ± CI | 유의성 |
+|------|---------------------|-------------|----------------|-------|
+| amazon/text  (e=4)       | −0.052 ± 0.104 | +0.009 ± 0.019 | +0.002 ± 0.006 | 모두 0 포함 |
+| amazon/image (e=4)       | **−0.065 ± 0.064** ★ | −0.001 ± 0.033 | −0.002 ± 0.010 | AUC 만 0 제외 (경계) |
+| hm/text      (e=4)       | +0.003 ± 0.065 | −0.008 ± 0.049 | +0.006 ± 0.043 | 모두 0 포함 |
+| amazon/text  (e=12)      | −0.036 ± 0.052 | −0.001 ± 0.015 | +0.001 ± 0.008 | 모두 0 포함 |
+| amazon/text  (공유 e=6)  | −0.015 ± 0.041 | +0.001 ± 0.019 | +0.002 ± 0.009 | 모두 0 포함 |
+
+**해석 (PR #127 반영)**:
+- amazon/image AUC **하나만** CI 가 0 을 아슬아슬하게 제외 (경계). 나머지 네 변형은 모두 0 포함 → **"GRU 이득 없음" 이 아니라 "이 데이터에서는 차이를 확인할 수 없음"**.
+- 다만 **Amazon 3 변형 (text e=4 · image e=4 · text e=12) 에서 seed 9 번 모두 GRU AUC 가 평균 baseline 보다 낮았다** (ΔAUC 가 전부 음수). CI 로는 유의하지 않지만 방향성은 일관 (경향).
+- recall@50 · NDCG@50 는 모든 변형에서 CI 가 0 포함 → AUC 경향과 함께 봐도 추천 품질이 떨어진다고 단정하기 어려움. 운영은 평균 유지.
 
 ### "과적합" 표현 정정
 
-PR #125 리뷰: e=12 에서 GRU 가 나빠지는 걸 "과적합" 으로 쓴 건 **GRU 만 나빠진 게 아님**. 평균 baseline 도 같이 떨어진다:
+PR #127 리뷰: e=12 에서 GRU 가 나빠지는 걸 "과적합" 으로 쓴 건 **GRU 만 나빠진 게 아님**. 평균 baseline 도 같이 떨어진다:
 
 | 변형 | mean baseline AUC |
 |------|-------------------|
@@ -59,7 +64,7 @@ PR #125 리뷰: e=12 에서 GRU 가 나빠지는 걸 "과적합" 으로 쓴 건 
 - AUC: 정답 vs random 100개 음성 pairwise
 - recall@50 · NDCG@50: 전체 카탈로그 상위 50개
 
-**변이성 측정** (리뷰 #125): seed 42 · 123 · 777 **3개** 로 재학습/재평가 → 평균 ± std → paired 차이의 95% CI (= 1.96 × std / √3). 평가 고객 수 200~430 명이라 단일 seed 결과는 noise 가능.
+**변이성 측정** (PR #127): seed 42 · 123 · 777 **3개** 로 재학습/재평가 → 평균 ± std → paired 차이의 95% CI. seed 수가 작으므로 **t 분포** 적용 (`scipy.stats.t.ppf(0.975, n-1) × std / √n`, n=3 이면 t=4.303). 1.96 (정규 근사) 를 쓰면 CI 가 ½ 수준으로 과소추정 — PR #127 리뷰 지적 반영. 평가 고객 수 200~430 명이라 단일 seed 결과는 noise 가능.
 
 ## 실험 결과 (dev_subset)
 
@@ -69,15 +74,17 @@ PR #125 리뷰: e=12 에서 GRU 가 나빠지는 걸 "과적합" 으로 쓴 건 
 py -3.11 -m recsys.gru_session_eval --source {source} --modality {m} --epochs 4 --seeds 42 123 777
 ```
 
-| source | modality | n_eval | mean AUC | GRU AUC | Δ AUC ± CI |
-|--------|----------|--------|----------|---------|-------------|
-| amazon | text   | 426 | 0.669 ± 0.011 | 0.617 ± 0.032 | **−0.052 ± 0.047** |
-| amazon | image  | 434 | 0.678 ± 0.001 | 0.613 ± 0.025 | **−0.066 ± 0.029** ★ |
-| hm     | text   | 206 | 0.608 ± 0.025 | 0.610 ± 0.022 | +0.003 ± 0.030 |
+| source | modality | n_eval | mean AUC | GRU AUC | Δ AUC ± CI (t) |
+|--------|----------|--------|----------|---------|-----------------|
+| amazon | text   | 426 | 0.669 ± 0.011 | 0.617 ± 0.032 | −0.052 ± 0.104 |
+| amazon | image  | 434 | 0.678 ± 0.001 | 0.613 ± 0.025 | **−0.065 ± 0.064** ★ |
+| hm     | text   | 206 | 0.608 ± 0.025 | 0.610 ± 0.022 | +0.003 ± 0.065 |
 
-★ = CI 가 0 을 포함하지 않음 (유의하게 음성). 나머지는 유의한 차이 없음.
+★ = CI 가 0 을 포함하지 않음 (경계 — [−0.129, −0.002]). 나머지는 유의한 차이 없음.
 
-**recall@50**: amazon/text · amazon/image 모두 Δ CI 가 0 포함, hm/text 는 Δ=−0.008±0.022 (CI 0 포함). AUC 가 떨어진 변형에서도 recall 은 유의하게 안 떨어짐.
+**recall@50**: 세 변형 모두 Δ CI 가 0 포함 (amazon/text +0.009 ± 0.019, amazon/image −0.001 ± 0.033, hm/text −0.008 ± 0.049). AUC 가 떨어진 변형 (amazon/image) 에서도 recall 은 유의하게 안 떨어짐.
+
+**9-seed 경향**: Amazon 변형 (text e=4 + image e=4 + text e=12 를 합쳐 9 run) 에서 ΔAUC 가 **9번 모두 음수**. CI 로는 경계 1개만 유의하지만 방향은 일관.
 
 ### 2. 더 긴 학습 (e=12) — 두 모델 모두 나빠짐
 
@@ -85,12 +92,12 @@ py -3.11 -m recsys.gru_session_eval --source {source} --modality {m} --epochs 4 
 py -3.11 -m recsys.gru_session_eval --source amazon --modality text --epochs 12 --seeds 42 123 777
 ```
 
-| | mean AUC | GRU AUC | Δ AUC |
-|-|---------|---------|-------|
-| e=4  | 0.669 ± 0.011 | 0.617 ± 0.032 | −0.052 |
-| e=12 | **0.652 ± 0.021** ↓ | **0.617 ± 0.009** | **−0.036 ± 0.024** ★ |
+| | mean AUC | GRU AUC | Δ AUC ± CI (t) |
+|-|---------|---------|-----------------|
+| e=4  | 0.669 ± 0.011 | 0.617 ± 0.032 | −0.052 ± 0.104 |
+| e=12 | **0.652 ± 0.021** ↓ | **0.617 ± 0.009** | −0.036 ± 0.052 |
 
-e=4 → e=12: 평균 AUC 0.669 → 0.652, GRU AUC 0.617 → 0.617. **둘 다 떨어지거나 제자리** (리뷰 #125 지적 반영). GRU 전용 과적합이 아니라 "너무 오래 학습하면 둘 다 손해".
+e=4 → e=12: 평균 AUC 0.669 → 0.652, GRU AUC 0.617 → 0.617. **둘 다 떨어지거나 제자리** (PR #127 지적 반영). GRU 전용 과적합이 아니라 "너무 오래 학습하면 둘 다 손해". t 분포 CI 로 다시 계산하면 e=12 ΔAUC 는 0 포함 — e=4 와 함께 "차이 확인 불가" 범주.
 
 ### 3. 상품 타워 공유 (user tower 만 교체, e=6)
 
@@ -100,11 +107,11 @@ py -3.11 -m recsys.gru_session_shared --source amazon --modality text --epochs 6
 
 평균 baseline 으로 둘 다 학습 → 상품 타워 **고정** → GRU user tower 만 다시 학습. "user tower 를 평균 → GRU 로 바꿨을 때" 순수 이득:
 
-| 지표 | mean user | GRU user | Δ ± 95% CI |
-|------|-----------|----------|-------------|
-| AUC  | 0.646 ± 0.007 | 0.632 ± 0.019 | −0.015 ± 0.019 |
-| recall@50 | 0.050 ± 0.005 | 0.051 ± 0.011 | +0.001 ± 0.009 |
-| NDCG@50 | 0.016 ± 0.001 | 0.018 ± 0.003 | +0.002 ± 0.004 |
+| 지표 | mean user | GRU user | Δ ± 95% CI (t) |
+|------|-----------|----------|-----------------|
+| AUC  | 0.646 ± 0.007 | 0.632 ± 0.019 | −0.015 ± 0.041 |
+| recall@50 | 0.050 ± 0.005 | 0.051 ± 0.011 | +0.001 ± 0.019 |
+| NDCG@50 | 0.016 ± 0.001 | 0.018 ± 0.003 | +0.002 ± 0.009 |
 
 모두 CI 가 0 포함 → 유의한 차이 없음. 상품 타워 공유해도 "순수 user tower 교체" 이득 확인 안 됨.
 
@@ -128,9 +135,9 @@ py -3.11 -m recsys.gru_session_shared --source amazon --modality text --epochs 6
 - Transformer (self-attention) 로 교체 비교
 - 현재 세션 클릭 (30분 안) 을 입력으로 받는 세션 인코더 — 이 PR 범위 밖
 
-## 발표 리포트 요구사항 표 상태 (리뷰 #125 반영)
+## 발표 리포트 요구사항 표 상태 (PR #127 반영)
 
-> **세션 인코더**: **부분** — 이력 시퀀스 GRU 구현 · dev_subset 오프라인 비교 (seed 3 개 ± 95% CI) 완료. 다섯 변형 중 세 변형에서 Δ CI 가 0 을 포함 → **"차이를 확인할 수 없음"**. 두 변형 (amazon image · amazon text e=12) 에서 AUC 가 유의하게 음성이지만 recall/NDCG 는 유의한 차이 없음. 운영은 세션 클릭 평균 혼합(UME `session_weight`) + 신규 고객 소분류 반영(cold_start) 유지. 전체 카탈로그 재측정은 후속 과제.
+> **세션 인코더**: **부분** — 이력 시퀀스 GRU 구현 · dev_subset 오프라인 비교 (평균 대비 차이 확인 안 됨). 운영은 세션 클릭 평균 혼합(UME `session_weight`) + 신규 고객 세션 소분류 반영(cold_start). 전체 카탈로그 재측정은 후속 과제.
 
 ## 재현 명령
 
@@ -148,6 +155,6 @@ py -3.11 -m recsys.gru_session_shared --source amazon --modality text --epochs 6
 py -3.11 -m pytest recsys/tests/test_gru_session.py -v    # 3 passed
 ```
 
-결과 JSON 은 변형마다 `docs/project/gru_session_{eval,shared}_{source}_{modality}_e{epochs}.json` 로 분리 저장 (덮어쓰기 방지 — 리뷰 #125 반영).
+결과 JSON 은 변형마다 `docs/project/gru_session_{eval,shared}_{source}_{modality}_e{epochs}.json` 로 분리 저장 (덮어쓰기 방지 — PR #127 반영).
 
-의존성: `torch` · `scikit-learn` · `pandas` · `pyarrow` (recsys requirements).
+의존성: `torch` · `scikit-learn` · `scipy` (t 분포 CI) · `pandas` · `pyarrow` (recsys requirements).

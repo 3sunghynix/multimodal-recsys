@@ -125,7 +125,7 @@ def main():
     ap.add_argument("--modality", default="text", choices=["text", "image"])
     ap.add_argument("--epochs", type=int, default=6)
     ap.add_argument("--seeds", type=int, nargs="+", default=[42],
-                    help="학습 · 평가 seed 리스트 (여러 개면 변이성 보고). 리뷰 #125 지적: AUC 표준오차 ±0.02라 seed 1개 비교는 noise 가능.")
+                    help="학습 · 평가 seed 리스트 (여러 개면 변이성 보고). PR #127 리뷰: AUC 표준오차 ±0.02라 seed 1개 비교는 noise 가능. seed 수 작으면 t 분포 CI 사용.")
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--out", type=Path, default=None,
                     help="결과 JSON (지정 안 하면 docs/project/gru_session_eval_{source}_{modality}_e{epochs}.json).")
@@ -167,22 +167,23 @@ def main():
                      "mean_baseline": {"auc": mean_r.auc, "recall_at_50": mean_r.recall_at_50,
                                         "ndcg_at_50": mean_r.ndcg_at_50, "train_s": mean_train_s}})
 
-    # seed 여러 개면 평균 · std 보고 (리뷰 #125 반영)
+    # seed 여러 개면 평균 · std 보고 (PR #127 리뷰 반영 — 작은 n 이면 t 분포)
     if len(args.seeds) > 1:
         import statistics
-        print(f"\n{'='*20}  {len(args.seeds)} seeds 평균 ± std  {'='*20}")
-        print(f"{'':12}{'mean baseline':>24}{'GRU session':>24}{'Δ ± 95% CI':>24}")
+        from scipy.stats import t as _t
+        n = len(args.seeds)
+        t_crit = _t.ppf(0.975, n - 1)                            # seed 3개면 4.303 (1.96 아님 — PR #127 리뷰 지적)
+        print(f"\n{'='*20}  {n} seeds 평균 ± std  {'='*20}")
+        print(f"{'':12}{'mean baseline':>24}{'GRU session':>24}{'Δ ± 95% CI (t)':>24}")
         for name in ("auc", "recall_at_50", "ndcg_at_50"):
             ms = [r["mean_baseline"][name] for r in runs]
             gs = [r["gru"][name] for r in runs]
             m_avg, m_std = statistics.mean(ms), statistics.stdev(ms) if len(ms) > 1 else 0.0
             g_avg, g_std = statistics.mean(gs), statistics.stdev(gs) if len(gs) > 1 else 0.0
-            # paired 차이 ± 95% CI (t-분포 근사, 작은 n 유의)
             diffs = [g - m for g, m in zip(gs, ms)]
             d_avg = statistics.mean(diffs)
             d_std = statistics.stdev(diffs) if len(diffs) > 1 else 0.0
-            # 95% CI ≈ ± 1.96 · std / √n (seed 개수 작아 근사)
-            ci = 1.96 * d_std / math.sqrt(len(diffs)) if len(diffs) > 1 else 0.0
+            ci = t_crit * d_std / math.sqrt(n) if n > 1 else 0.0  # paired 95% CI, t_{0.975, n-1} × std / √n
             print(f"{name:<12}{m_avg:>12.4f} ± {m_std:>7.4f}{g_avg:>12.4f} ± {g_std:>7.4f}"
                   f"  {d_avg:>+8.4f} ± {ci:>6.4f}")
 

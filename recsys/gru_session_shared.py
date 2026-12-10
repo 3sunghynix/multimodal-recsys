@@ -82,7 +82,7 @@ def main():
     ap.add_argument("--modality", default="text")
     ap.add_argument("--epochs", type=int, default=6)
     ap.add_argument("--seeds", type=int, nargs="+", default=[42],
-                    help="seed 리스트 (여러 개면 변이성 보고 — 리뷰 #125 지적).")
+                    help="seed 리스트 (여러 개면 변이성 보고 — PR #127 리뷰, t 분포 CI).")
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--out", type=Path, default=None,
                     help="결과 JSON (지정 안 하면 docs/project/gru_session_shared_{source}_{modality}_e{epochs}.json).")
@@ -116,8 +116,11 @@ def main():
     if len(args.seeds) > 1:
         import math as _math
         import statistics
-        print(f"\n{'='*20}  {len(args.seeds)} seeds 평균 ± std  {'='*20}")
-        print(f"{'':12}{'mean':>22}{'GRU':>22}{'Δ ± 95% CI':>22}")
+        from scipy.stats import t as _t
+        n = len(args.seeds)
+        t_crit = _t.ppf(0.975, n - 1)                            # seed 3개면 4.303 (PR #127 리뷰 지적)
+        print(f"\n{'='*20}  {n} seeds 평균 ± std  {'='*20}")
+        print(f"{'':12}{'mean':>22}{'GRU':>22}{'Δ ± 95% CI (t)':>22}")
         for name in ("auc", "recall_at_50", "ndcg_at_50"):
             ms = [r["mean_baseline"][name] for r in runs]
             gs = [r["gru"][name] for r in runs]
@@ -126,7 +129,7 @@ def main():
             diffs = [g - m for g, m in zip(gs, ms)]
             d_avg = statistics.mean(diffs)
             d_std = statistics.stdev(diffs) if len(diffs) > 1 else 0.0
-            ci = 1.96 * d_std / _math.sqrt(len(diffs)) if len(diffs) > 1 else 0.0
+            ci = t_crit * d_std / _math.sqrt(n) if n > 1 else 0.0  # paired 95% CI, t_{0.975, n-1} × std / √n
             print(f"{name:<12}{m_avg:>10.4f} ± {m_std:>6.4f}{g_avg:>10.4f} ± {g_std:>6.4f}  {d_avg:>+8.4f} ± {ci:>6.4f}")
 
     out_path = args.out or Path(f"docs/project/gru_session_shared_{args.source}_{args.modality}_e{args.epochs}.json")
